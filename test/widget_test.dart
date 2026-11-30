@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:human_app/main.dart';
+
+void main() {
+  testWidgets('plans a meal, restores filters and recovers from a closure', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const HumanApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eat Mode'));
+    await tester.pumpAndSettle();
+    expect(find.text('India Taste'), findsOneWidget);
+    expect(find.text('Taste of Xi’an'), findsOneWidget);
+
+    await tester.tap(find.text('Preview trip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Arrive 1:00 PM'), findsOneWidget);
+    expect(find.text('24 min walk'), findsOneWidget);
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trip started'), findsOneWidget);
+    expect(find.text('After lunch · Bus 72 at 12:35 PM'), findsOneWidget);
+    await tester.ensureVisible(find.text('Simulate a disruption'));
+    await tester.tap(find.text('Simulate a disruption'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restaurant closed'));
+    await tester.pumpAndSettle();
+    expect(find.text('India Taste'), findsOneWidget);
+    expect(find.text('Taste of Xi’an'), findsNothing);
+    await tester.tap(find.text('Preview trip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Arrive 12:47 PM'), findsOneWidget);
+  });
+
+  testWidgets('can recover from an empty shortlist by editing the budget', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const HumanApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eat Mode'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Filters'));
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    final field = find.widgetWithText(TextFormField, 'Budget per person');
+    await tester.enterText(field, '15');
+    final apply = find.text('Apply filters');
+    await tester.ensureVisible(apply);
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(find.text('No matching meal stops'), findsOneWidget);
+
+    await tester.tap(find.text('Edit filters'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field, '30');
+    await tester.ensureVisible(apply);
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(find.text('India Taste'), findsOneWidget);
+    expect(find.text('Taste of Xi’an'), findsOneWidget);
+  });
+}
