@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 
 import '../../domain/trip.dart';
+import 'address_search.dart';
 import 'scheduled_network.dart';
 
 const metroNotice =
@@ -35,12 +36,16 @@ class SeattleMealProvider implements RouteProvider {
     final restaurants = await rootBundle.load(
       'assets/service/seattle_places.json.gz',
     );
+    final addresses = await rootBundle.load(
+      'assets/service/seattle_addresses.json.gz',
+    );
     final handshake = ReceivePort();
     try {
       await Isolate.spawn(_startSeattlePlanner, (
         handshake.sendPort,
         _transferAsset(schedule),
         _transferAsset(restaurants),
+        _transferAsset(addresses),
       ));
       final reply = await handshake.first.timeout(const Duration(seconds: 30));
       if (reply is SendPort) return reply;
@@ -79,7 +84,8 @@ class SeattleMealProvider implements RouteProvider {
     }
   }
 
-  Future<List<SeattleStop>> stopSuggestions(String query) => _send(query);
+  Future<List<SeattleLocation>> locationSuggestions(String query) =>
+      _send(query);
 
   @override
   Future<TripPlan?> normal(TripRequest request) => _send(request);
@@ -96,19 +102,30 @@ class SeattleMealProvider implements RouteProvider {
 }
 
 void _startSeattlePlanner(
-  (SendPort, TransferableTypedData, TransferableTypedData) init,
+  (
+    SendPort,
+    TransferableTypedData,
+    TransferableTypedData,
+    TransferableTypedData,
+  )
+  init,
 ) {
   try {
     Map<String, dynamic> decode(TransferableTypedData data) =>
         jsonDecode(utf8.decode(gzip.decode(data.materialize().asUint8List())))
             as Map<String, dynamic>;
-    final network = decode(init.$2);
-    final restaurants = decode(init.$3);
+    final network = SeattleScheduledNetwork.fromJson(
+      decode(init.$2)['network'] as Map<String, dynamic>,
+    );
+    final restaurants = decode(init.$3)['places'] as List<dynamic>;
+    final locations = SeattleAddressSearch.fromJson(
+      decode(init.$4),
+      network: network,
+    );
     final planner = _SeattlePlanner(
-      SeattleScheduledNetwork.fromJson(
-        network['network'] as Map<String, dynamic>,
-      ),
-      (restaurants['places'] as List<dynamic>)
+      network,
+      locations,
+      restaurants
           .cast<List<dynamic>>()
           .map(_Venue.fromJson)
           .toList(growable: false),
@@ -119,7 +136,7 @@ void _startSeattlePlanner(
       final (reply, command) = message as (SendPort, Object);
       try {
         reply.send(switch (command) {
-          String query => planner.network.findStops(query, limit: 8),
+          String query => planner.locations.search(query),
           TripRequest request => planner.normal(request),
           (TripRequest request, MealFilters filters, Set<String> excluded) =>
             planner.meals(request, filters, excluded),
@@ -136,7 +153,7 @@ void _startSeattlePlanner(
       }
     });
   } catch (_) {
-    init.$1.send('Seattle transit or restaurant data could not be opened.');
+    init.$1.send('Seattle trip data could not be opened.');
   }
 }
 
@@ -198,32 +215,50 @@ class _Venue {
 }
 
 class _SeattlePlanner {
-  const _SeattlePlanner(this.network, this.venues);
+  const _SeattlePlanner(this.network, this.locations, this.venues);
 
   final SeattleScheduledNetwork network;
+  final SeattleAddressSearch locations;
   final List<_Venue> venues;
 
-  (SeattleStop, SeattleStop) _endpoints(TripRequest request) {
+  (SeattleLocation, SeattleLocation) _endpoints(TripRequest request) {
     if (!network.covers(request.departure)) {
       throw const SeattlePlanningException(
         'There is no bundled service timetable for that date. Choose another date or check Google Maps.',
       );
     }
-    SeattleStop resolve(String name, String? id) {
-      final stop = id == null
-          ? network.findStops(name, limit: 1).firstOrNull
-          : network.findStopById(id);
-      if (stop == null) {
-        throw const SeattlePlanningException(
-          'Choose a Seattle-area transit stop for both ends of the trip.',
+    SeattleLocation resolve(String name, String? id, GeoPoint? point) {
+      if (id != null && point != null) {
+        return SeattleLocation(
+          id: id,
+          name: name,
+          location: point,
+          isAddress: true,
         );
       }
-      return stop;
+      final stop = id == null ? null : network.findStopById(id);
+      if (stop != null) {
+        return SeattleLocation(
+          id: stop.id,
+          name: stop.name,
+          location: stop.location,
+          isAddress: false,
+        );
+      }
+      final matches = locations.search(name, limit: 2);
+      if (matches.length == 1) return matches.single;
+      throw const SeattlePlanningException(
+        'Choose a matching Seattle-area address or place.',
+      );
     }
 
     return (
-      resolve(request.origin, request.originId),
-      resolve(request.destination, request.destinationId),
+      resolve(request.origin, request.originId, request.originPoint),
+      resolve(
+        request.destination,
+        request.destinationId,
+        request.destinationPoint,
+      ),
     );
   }
 
@@ -331,8 +366,8 @@ class _SeattlePlanner {
 
   TripPlan _plan(
     TripRequest request,
-    SeattleStop origin,
-    SeattleStop destination,
+    SeattleLocation origin,
+    SeattleLocation destination,
     List<TripLeg> legs,
     DateTime arrival, {
     _Venue? venue,

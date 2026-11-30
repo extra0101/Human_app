@@ -76,7 +76,7 @@ class TripHome extends StatelessWidget {
                       style: Theme.of(context).textTheme.headlineMedium,
                     ),
                     const Text(
-                      'Plan a transit trip in the Seattle area and see meal stops that fit your schedule.',
+                      'Enter an address or place to find transit and meal stops in the Seattle area.',
                     ),
                     SizedBox(
                       width: double.infinity,

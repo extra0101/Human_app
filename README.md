@@ -4,12 +4,12 @@ Eat Mode is a transit trip planner for Android and iOS. It finds meal stops that
 
 ## Plan a real trip
 
-1. Open **Plan a trip**. Search for a starting transit stop and a destination stop, then set the departure time and latest arrival. Times are shown in Pacific Time.
+1. Open **Plan a trip**. Enter a street address or place for each end of the trip, then set the departure time and latest arrival. For example, enter `400 Broad St` or `UD` for University District. Times are shown in Pacific Time.
 2. Review the direct route. Tap **Find meal stops** to compare restaurants near the route. Edit the walking limit, meal duration, detour limit and dining criteria using **Filters**.
 3. Pick a restaurant and preview the rides, walking segments, transfers and arrival. Confirm any missing menu, price or opening-hour details with the venue. You can open its listing in Google Maps.
 4. Start the trip and open directions to the restaurant or onward to the destination. If you miss a connection or a restaurant closes, tap **Replan a disruption** and choose your current stop. The planner carries your meal filters forward.
 
-The offline network uses agency timetables. Walking times are estimates. Check current service changes and fares with the transit agency. OpenStreetMap supplies restaurant locations; menus and prices vary. The [data folder](assets/service/README.md) gives coverage, attribution and refresh commands. **Open a trip in Google Maps** also works outside the bundled region wherever Google Maps offers transit. Google Maps computes those directions when it opens.
+The offline network uses agency timetables and King County address points. Walking times from the selected address to the stop are estimates. Check current service changes and fares with the transit agency. OpenStreetMap supplies restaurant locations. Confirm menus and prices with the venue. The [data folder](assets/service/README.md) gives coverage, attribution and refresh commands. **Open a trip in Google Maps** computes directions when it opens and works wherever Google Maps offers transit.
 
 ## Google Maps Platform
 

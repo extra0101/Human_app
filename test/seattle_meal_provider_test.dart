@@ -23,8 +23,10 @@ void main() {
               as Map<String, dynamic>;
       final start =
           (decoded['network'] as Map<String, dynamic>)['serviceStart'] as int;
-      final origin = (await provider.stopSuggestions('Westlake Station')).first;
-      final destination = (await provider.stopSuggestions(
+      final origin = (await provider.locationSuggestions(
+        'Westlake Station',
+      )).first;
+      final destination = (await provider.locationSuggestions(
         'Northgate Station',
       )).first;
       final departure = seattleWallTime(
@@ -68,6 +70,37 @@ void main() {
       );
       expect(alternate, isNotEmpty);
       expect(alternate.map((plan) => plan.id), isNot(contains(plans.first.id)));
+
+      final address = (await provider.locationSuggestions(
+        '1000 4th Ave, Seattle',
+      )).first;
+      final ud = (await provider.locationSuggestions('ud')).single;
+      expect(address.isAddress, isTrue);
+      expect(address.name, contains('1000'));
+      expect(ud.name.toLowerCase(), contains('district'));
+      final addressTrip = await provider.normal(
+        TripRequest(
+          origin: address.name,
+          originId: address.id,
+          originPoint: address.location,
+          destination: ud.name,
+          destinationId: ud.id,
+          destinationPoint: ud.location,
+          departure: departure,
+          deadline: departure.add(const Duration(hours: 3)),
+        ),
+      );
+      expect(addressTrip, isNotNull);
+      expect(addressTrip!.origin, address.name);
+      expect(addressTrip.legs.first.kind, LegKind.walk);
+      expect(
+        addressTrip.legs.first.path.first.latitude,
+        address.location.latitude,
+      );
+      expect(
+        addressTrip.legs.first.path.first.longitude,
+        address.location.longitude,
+      );
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );

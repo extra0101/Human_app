@@ -304,6 +304,8 @@ class _PlannerFlowState extends State<PlannerFlow> {
           deadline: request.deadline,
           originId: request.originId,
           destinationId: request.destinationId,
+          originPoint: request.originPoint,
+          destinationPoint: request.destinationPoint,
         ),
         seattle: seattle,
       );

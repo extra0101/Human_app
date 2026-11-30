@@ -1,8 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/theme.dart';
-import '../../data/seattle/scheduled_network.dart';
+import '../../data/seattle/address_search.dart';
 import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
 
@@ -154,46 +156,113 @@ class _LiveTripForm extends StatefulWidget {
   State<_LiveTripForm> createState() => _LiveTripFormState();
 }
 
+class _TripEndpoint {
+  _TripEndpoint(String text, String? id, GeoPoint? point)
+    : controller = TextEditingController(text: text),
+      selected = id == null || point == null
+          ? null
+          : SeattleLocation(
+              id: id,
+              name: text,
+              location: point,
+              isAddress: false,
+            );
+
+  final TextEditingController controller;
+  final FocusNode focus = FocusNode();
+  SeattleLocation? selected;
+  Future<List<SeattleLocation>>? suggestions;
+  Timer? debounce;
+  String? error;
+
+  void dispose() {
+    debounce?.cancel();
+    controller.dispose();
+    focus.dispose();
+  }
+}
+
 class _LiveTripFormState extends State<_LiveTripForm> {
   final form = GlobalKey<FormState>();
-  late final origin = TextEditingController(text: widget.initial.origin);
-  late final destination = TextEditingController(
-    text: widget.initial.destination,
+  late final _TripEndpoint origin = _TripEndpoint(
+    widget.initial.origin,
+    widget.initial.originId,
+    widget.initial.originPoint,
+  );
+  late final _TripEndpoint destination = _TripEndpoint(
+    widget.initial.destination,
+    widget.initial.destinationId,
+    widget.initial.destinationPoint,
   );
   late DateTime departure = widget.initial.departure;
   late DateTime deadline = widget.initial.deadline;
   bool invalidTimes = false;
-  bool invalidStops = false;
-  late String? originId = widget.initial.originId;
-  late String? destinationId = widget.initial.destinationId;
-
-  Future<void> _pickStop({required bool start}) async {
-    final selected = await Navigator.of(context).push<SeattleStop>(
-      MaterialPageRoute(
-        builder: (context) => _StopPicker(
-          widget.seattle!,
-          start ? 'Starting stop' : 'Destination stop',
-        ),
-      ),
-    );
-    if (!mounted || selected == null) return;
-    setState(() {
-      invalidStops = false;
-      if (start) {
-        origin.text = selected.name;
-        originId = selected.id;
-      } else {
-        destination.text = selected.name;
-        destinationId = selected.id;
-      }
-    });
-  }
+  bool resolving = false;
 
   @override
   void dispose() {
     origin.dispose();
     destination.dispose();
     super.dispose();
+  }
+
+  void _search(_TripEndpoint field, String text) {
+    final provider = widget.seattle;
+    if (provider == null || resolving) return;
+    field.debounce?.cancel();
+    setState(() {
+      field.selected = null;
+      field.suggestions = null;
+      field.error = null;
+    });
+    final query = text.trim();
+    if (query.length < 2) return;
+    field.debounce = Timer(const Duration(milliseconds: 140), () {
+      if (!mounted || field.controller.text.trim() != query) return;
+      setState(() => field.suggestions = provider.locationSuggestions(query));
+    });
+  }
+
+  void _select(
+    _TripEndpoint field,
+    SeattleLocation selected, {
+    bool dismissKeyboard = true,
+  }) {
+    field.debounce?.cancel();
+    setState(() {
+      field.selected = selected;
+      field.controller.text = selected.name;
+      field.suggestions = null;
+      field.error = null;
+    });
+    if (dismissKeyboard) field.focus.unfocus();
+  }
+
+  Future<bool> _resolve(_TripEndpoint field) async {
+    final provider = widget.seattle;
+    if (provider == null || field.selected != null) return true;
+    field.debounce?.cancel();
+    final query = field.controller.text.trim();
+    final future = field.suggestions ?? provider.locationSuggestions(query);
+    setState(() => field.suggestions = future);
+    try {
+      final options = await future;
+      if (!mounted) return false;
+      if (options.length == 1) {
+        _select(field, options.single, dismissKeyboard: false);
+        return true;
+      }
+      setState(() {
+        field.error = options.isEmpty
+            ? 'Try the street number and name, or add the city.'
+            : 'Select the address or place you want.';
+      });
+    } on Exception {
+      if (!mounted) return false;
+      setState(() => field.error = 'Could not search addresses. Try again.');
+    }
+    field.focus.requestFocus();
+    return false;
   }
 
   Future<void> _choose(bool isDeadline) async {
@@ -240,15 +309,8 @@ class _LiveTripFormState extends State<_LiveTripForm> {
   String _when(DateTime date) =>
       '${MaterialLocalizations.of(context).formatMediumDate(date)} · ${tripTime(date)}';
 
-  void _apply() {
-    if (!form.currentState!.validate()) return;
-    if (widget.seattle != null &&
-        (originId == null ||
-            destinationId == null ||
-            originId == destinationId)) {
-      setState(() => invalidStops = true);
-      return;
-    }
+  Future<void> _apply() async {
+    if (resolving || !form.currentState!.validate()) return;
     if (!widget.directionsOnly &&
         (!deadline.isAfter(departure) ||
             departure.isBefore(
@@ -257,16 +319,106 @@ class _LiveTripFormState extends State<_LiveTripForm> {
       setState(() => invalidTimes = true);
       return;
     }
+    setState(() => resolving = true);
+    final valid =
+        await _resolve(origin) && mounted && await _resolve(destination);
+    if (!mounted) return;
+    setState(() => resolving = false);
+    if (!valid) return;
+    final from = origin.selected;
+    final to = destination.selected;
+    if (from != null && to != null && from.id == to.id) {
+      setState(() => destination.error = 'Choose a different destination.');
+      return;
+    }
     Navigator.pop(
       context,
       TripRequest(
-        origin: origin.text.trim(),
-        destination: destination.text.trim(),
+        origin: origin.controller.text.trim(),
+        destination: destination.controller.text.trim(),
         departure: departure,
         deadline: deadline,
-        originId: originId,
-        destinationId: destinationId,
+        originId: from?.id,
+        destinationId: to?.id,
+        originPoint: from?.location,
+        destinationPoint: to?.location,
       ),
+    );
+  }
+
+  Widget _locationField(
+    _TripEndpoint field, {
+    required String label,
+    required String example,
+    required IconData icon,
+    required TextInputAction action,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextFormField(
+          controller: field.controller,
+          focusNode: field.focus,
+          readOnly: resolving,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: action,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: example,
+            prefixIcon: Icon(icon),
+            suffixIcon: field.selected == null
+                ? null
+                : const Icon(Icons.check, color: teal),
+            errorText: field.error,
+            errorMaxLines: 3,
+          ),
+          onChanged: (text) => _search(field, text),
+          validator: (value) => (value?.trim().length ?? 0) < 2
+              ? 'Enter an address or place.'
+              : null,
+        ),
+        if (field.suggestions case final suggestions?)
+          FutureBuilder<List<SeattleLocation>>(
+            future: suggestions,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: LinearProgressIndicator(),
+                );
+              }
+              if (snapshot.hasError) {
+                return const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text('Address search is unavailable. Try again.'),
+                );
+              }
+              final options = snapshot.data ?? const [];
+              if (options.isEmpty) {
+                return const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'No results. Try the street number and name, or add the city.',
+                  ),
+                );
+              }
+              return Column(
+                children: [
+                  for (final option in options.take(5))
+                    ListTile(
+                      leading: Icon(
+                        option.isAddress
+                            ? Icons.location_on_outlined
+                            : Icons.directions_transit,
+                      ),
+                      title: Text(option.name),
+                      onTap: resolving ? null : () => _select(field, option),
+                    ),
+                ],
+              );
+            },
+          ),
+      ],
     );
   }
 
@@ -280,49 +432,31 @@ class _LiveTripFormState extends State<_LiveTripForm> {
         key: form,
         child: ListView(
           padding: const EdgeInsets.all(20),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             Text(
               'Plan a transit trip',
               style: Theme.of(context).textTheme.headlineMedium,
             ),
             const SizedBox(height: 18),
-            if (widget.seattle != null) ...[
-              OutlinedButton.icon(
-                onPressed: () => _pickStop(start: true),
-                icon: const Icon(Icons.trip_origin),
-                label: Text(
-                  origin.text.isEmpty ? 'Choose starting stop' : origin.text,
-                ),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () => _pickStop(start: false),
-                icon: const Icon(Icons.flag_outlined),
-                label: Text(
-                  destination.text.isEmpty
-                      ? 'Choose destination stop'
-                      : destination.text,
-                ),
-              ),
-              if (invalidStops)
-                const Text('Choose two different Seattle-area stops.'),
-              const SizedBox(height: 14),
+            _locationField(
+              origin,
+              label: 'Starting address or place',
+              example: 'e.g. 400 Broad St',
+              icon: Icons.trip_origin,
+              action: TextInputAction.next,
+            ),
+            const SizedBox(height: 14),
+            _locationField(
+              destination,
+              label: 'Destination address or place',
+              example: 'e.g. UD',
+              icon: Icons.flag_outlined,
+              action: TextInputAction.done,
+            ),
+            const SizedBox(height: 14),
+            if (widget.seattle != null)
               const Text('All times are Pacific Time.'),
-            ] else
-              for (final (controller, label) in [
-                (origin, 'Starting point'),
-                (destination, 'Destination'),
-              ]) ...[
-                TextFormField(
-                  controller: controller,
-                  decoration: InputDecoration(labelText: label),
-                  textInputAction: TextInputAction.next,
-                  validator: (value) => (value?.trim().length ?? 0) < 3
-                      ? 'Enter a place or address'
-                      : null,
-                ),
-                const SizedBox(height: 14),
-              ],
             if (widget.directionsOnly)
               const Text('Google Maps calculates directions when it opens.')
             else ...[
@@ -332,7 +466,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
                   leading: const Icon(Icons.schedule),
                   title: const Text('Leave'),
                   subtitle: Text(_when(departure)),
-                  onTap: () => _choose(false),
+                  onTap: resolving ? null : () => _choose(false),
                 ),
               ),
               Card(
@@ -341,7 +475,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
                   leading: const Icon(Icons.flag_outlined),
                   title: const Text('Arrive by'),
                   subtitle: Text(_when(deadline)),
-                  onTap: () => _choose(true),
+                  onTap: resolving ? null : () => _choose(true),
                 ),
               ),
               if (invalidTimes)
@@ -354,108 +488,20 @@ class _LiveTripFormState extends State<_LiveTripForm> {
             ],
             const SizedBox(height: 18),
             FilledButton(
-              onPressed: _apply,
+              onPressed: resolving ? null : _apply,
               child: Text(
                 widget.directionsOnly ? 'Open Google Maps' : 'Use this trip',
               ),
             ),
+            if (widget.seattle != null)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text(
+                  'Address data provided by permission of King County.',
+                ),
+              ),
           ],
         ),
-      ),
-    ),
-  );
-}
-
-class _StopPicker extends StatefulWidget {
-  const _StopPicker(this.provider, this.title);
-  final SeattleMealProvider provider;
-  final String title;
-
-  @override
-  State<_StopPicker> createState() => _StopPickerState();
-}
-
-class _StopPickerState extends State<_StopPicker> {
-  final _query = TextEditingController();
-  Future<List<SeattleStop>>? _suggestions;
-
-  @override
-  void dispose() {
-    _query.dispose();
-    super.dispose();
-  }
-
-  void _lookup(String typed) => setState(() {
-    _suggestions = typed.trim().length < 2
-        ? null
-        : widget.provider.stopSuggestions(typed.trim());
-  });
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(18),
-        children: [
-          TextField(
-            controller: _query,
-            textInputAction: TextInputAction.search,
-            onChanged: _lookup,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              labelText: 'Search stops',
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (_suggestions == null)
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final name in [
-                  'Westlake',
-                  'University District',
-                  'Capitol Hill',
-                  'SeaTac',
-                ])
-                  ActionChip(
-                    label: Text(name),
-                    onPressed: () {
-                      _query.text = name;
-                      _lookup(name);
-                    },
-                  ),
-              ],
-            )
-          else
-            FutureBuilder<List<SeattleStop>>(
-              future: _suggestions,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const LinearProgressIndicator();
-                }
-                if (snapshot.hasError) {
-                  return const Text(
-                    'Could not load the transit stops. Try searching again.',
-                  );
-                }
-                final stops = snapshot.data ?? const [];
-                if (stops.isEmpty) {
-                  return const Text('No stops found. Try a shorter name.');
-                }
-                return Column(
-                  children: [
-                    for (final stop in stops)
-                      ListTile(
-                        leading: const Icon(Icons.directions_transit),
-                        title: Text(stop.name),
-                        onTap: () => Navigator.pop(context, stop),
-                      ),
-                  ],
-                );
-              },
-            ),
-        ],
       ),
     ),
   );

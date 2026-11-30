@@ -17,6 +17,8 @@ class TripRequest {
     required this.deadline,
     this.originId,
     this.destinationId,
+    this.originPoint,
+    this.destinationPoint,
   });
 
   final String origin;
@@ -25,6 +27,8 @@ class TripRequest {
   final DateTime deadline;
   final String? originId;
   final String? destinationId;
+  final GeoPoint? originPoint;
+  final GeoPoint? destinationPoint;
 }
 
 class MealFilters {
