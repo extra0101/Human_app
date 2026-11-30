@@ -221,6 +221,7 @@ class ConfirmationScreen extends StatelessWidget {
           ),
           if (plan.isStudy) const Text('Simulated trip'),
           const SizedBox(height: 14),
+          if (plan.source == TripSource.seattle) tripRouteMap(plan),
           _Panel(
             color: mint,
             children: [
@@ -278,8 +279,11 @@ class ConfirmationScreen extends StatelessWidget {
           if (!plan.isStudy) ...[
             const SizedBox(height: 12),
             TripLegDetails(plan: plan),
-            if (plan.legs.any((leg) => leg.isTransit))
-              Text(plan.journeyFare ?? 'Check fares with your transit agency.'),
+            if (plan.journeyFare case final fare?)
+              Text('Transit fare $fare')
+            else if (plan.legs.any((leg) => leg.isTransit) &&
+                plan.legs.every((leg) => leg.fare == null))
+              const Text('Check fares with your transit agency.'),
             TripAttribution(source: plan.source),
             for (final agency in {
               for (final leg in plan.legs)

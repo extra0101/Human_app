@@ -100,4 +100,42 @@ void main() {
     expect(find.text('India Taste'), findsOneWidget);
     expect(find.text('Taste of Xi’an'), findsOneWidget);
   });
+
+  testWidgets('keeps the Part 3 trip controls adjacent to large desktop text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1320, 950);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const HumanApp());
+    await tester.tap(find.text('Part 3 example'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eat Mode'));
+    await tester.pumpAndSettle();
+
+    final arrival = find.text('Arrive 1:00 PM');
+    final preview = find.widgetWithText(FilledButton, 'Preview trip');
+    expect(
+      tester.widget<Text>(arrival).style?.fontSize,
+      greaterThanOrEqualTo(22),
+    );
+    expect(
+      tester.getTopLeft(preview).dy - tester.getBottomLeft(arrival).dy,
+      inInclusiveRange(0, 32),
+    );
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+
+    final addedTravel = find.text('+25 min travel');
+    final start = find.widgetWithText(FilledButton, 'Start');
+    expect(
+      tester.widget<Text>(arrival).style?.fontSize,
+      greaterThanOrEqualTo(34),
+    );
+    expect(
+      tester.getTopLeft(start).dy - tester.getBottomLeft(addedTravel).dy,
+      inInclusiveRange(0, 40),
+    );
+  });
 }

@@ -9,17 +9,20 @@ import 'package:timezone/data/latest_10y.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
 
 import '../../domain/trip.dart';
+import 'walking_network.dart';
 
 class SeattleStop {
   const SeattleStop({
     required this.id,
     required this.name,
     required this.location,
+    this.fareZone,
   });
 
   final String id;
   final String name;
   final GeoPoint location;
+  final String? fareZone;
 }
 
 class ScheduledJourney {
@@ -38,8 +41,8 @@ class ScheduledJourney {
 
 /// Searches timestamped service with a bound on total estimated walking.
 ///
-/// Transit times are taken from GTFS stop calls. Walking is estimated from
-/// straight-line distance with a street-distance allowance and a 4 km/h pace.
+/// Transit times are taken from GTFS stop calls. With a pedestrian network,
+/// walking time uses mapped distance at a 4 km/h pace.
 /// The search includes walk transfers up to 400 metres and two minutes of
 /// boarding time after an earlier transit leg.
 class SeattleScheduledNetwork {
@@ -107,7 +110,16 @@ class SeattleScheduledNetwork {
   final List<String> _searchNames;
   final Map<String, SeattleStop> _byStopId;
   final _stopGrid = <(int, int), List<int>>{};
-  final _transferCache = <int, List<(int, int)>>{};
+  final _transferCache = <int, Map<int, _WalkConnection>>{};
+  final _accessCache =
+      <(double, double, double, bool), Map<int, _WalkConnection>>{};
+  SeattleWalkingNetwork? _walkingNetwork;
+
+  void setWalkingNetwork(SeattleWalkingNetwork network) {
+    _walkingNetwork = network;
+    _transferCache.clear();
+    _accessCache.clear();
+  }
 
   static Future<SeattleScheduledNetwork> load({AssetBundle? bundle}) async {
     final data = await (bundle ?? rootBundle).load(assetPath);
@@ -135,6 +147,7 @@ class SeattleScheduledNetwork {
             (row[2] as num).toDouble(),
             (row[3] as num).toDouble(),
           ),
+          fareZone: row.length > 4 ? row[4] as String? : null,
         ),
     ];
     final services = [
@@ -148,7 +161,25 @@ class SeattleScheduledNetwork {
           type: row[1] as int,
           agency: row[2] as String?,
           agencyUrl: row.length > 3 ? row[3] as String? : null,
+          fares: [
+            if (row.length > 4)
+              for (final rule in (row[4] as List).cast<List>())
+                _FareRule(
+                  rule[0] as String?,
+                  rule[1] as String?,
+                  rule[2] as int,
+                ),
+          ],
         ),
+    ];
+    final shapes = [
+      for (final row in (network['shapes'] as List? ?? []).cast<List>())
+        Int32List.fromList(row.cast<int>()),
+    ];
+    final geometry = [
+      for (final row
+          in (network['shapeAlignments'] as List? ?? []).cast<List>())
+        _TripGeometry(shapes[row[0] as int], (row[1] as List).cast<num?>()),
     ];
     final groups = <String, _Pattern>{};
     var maxStopTime = 0;
@@ -174,7 +205,16 @@ class SeattleScheduledNetwork {
         key.toString(),
         () => _Pattern(modes[routeIndex], positions, flags),
       );
-      pattern.trips.add(_Trip(service, arrivals, departures));
+      final alignment = row.length > 3 ? row[3] as int? : null;
+      pattern.trips.add(
+        _Trip(
+          service,
+          arrivals,
+          departures,
+          geometry: alignment == null ? null : geometry[alignment],
+          baseFare: row.length > 4 ? row[4] as int? : null,
+        ),
+      );
     }
     final allDays = services.expand((service) => service).toSet().toList()
       ..sort();
@@ -277,24 +317,18 @@ class SeattleScheduledNetwork {
     }
     final days = _scheduleDays(departure, deadline);
     if (days.isEmpty) return best?.journey();
-    final maxMetres = maxWalk * _walkMetresPerMinute / _walkAllowance;
-    final finalWalk = {
-      for (final (index, metres) in _near(destination, maxMetres))
-        index: _estimateWalk(metres),
-    };
+    final maxMetres = maxWalk * _walkMetresPerMinute;
+    final finalWalk = _access(destination, maxMetres, reverse: true);
     if (finalWalk.isEmpty) return best?.journey();
     var ready = <int, List<_Label>>{};
-    for (final (index, metres) in _near(origin, maxMetres)) {
-      final minutes = _estimateWalk(metres);
+    for (final MapEntry(key: index, value: access) in _access(
+      origin,
+      maxMetres,
+    ).entries) {
+      final minutes = access.minutes;
       final arrival = start + minutes * 60;
-      if (arrival > (best?.time ?? end)) continue;
-      ready[index] = [
-        _Label(
-          arrival,
-          minutes,
-          _walk(null, origin, stops[index].location, start, minutes),
-        ),
-      ];
+      if (minutes > maxWalk || arrival > (best?.time ?? end)) continue;
+      ready[index] = [_Label(arrival, minutes, access.step(null, start))];
     }
     final seen = <int, List<_Label>>{
       for (final entry in ready.entries) entry.key: [...entry.value],
@@ -306,9 +340,10 @@ class SeattleScheduledNetwork {
     ) {
       final arrivals = _rideRound(ready, seen, days, best?.time ?? end);
       for (final entry in arrivals.entries) {
-        final extraWalk = finalWalk[entry.key];
+        final exitWalk = finalWalk[entry.key];
         for (final label in entry.value) {
-          if (extraWalk != null && label.walk + extraWalk <= maxWalk) {
+          if (exitWalk != null && label.walk + exitWalk.minutes <= maxWalk) {
+            final extraWalk = exitWalk.minutes;
             final finish = label.time + extraWalk * 60;
             if (finish <= end &&
                 (best?.isWorse(finish, boardings, label.walk + extraWalk) ??
@@ -317,13 +352,7 @@ class SeattleScheduledNetwork {
                 finish,
                 boardings,
                 label.walk + extraWalk,
-                _walk(
-                  label.step,
-                  stops[entry.key].location,
-                  destination,
-                  label.time,
-                  extraWalk,
-                ),
+                exitWalk.step(label.step, label.time),
               );
             }
           }
@@ -344,15 +373,63 @@ class SeattleScheduledNetwork {
     int end,
     int maxWalk,
   ) {
-    final minutes = _estimateWalk(distanceMetres(origin, destination));
+    final maximum =
+        math.min(maxWalk, (end - start) ~/ 60) * _walkMetresPerMinute;
+    final walker = _walkingNetwork;
+    final _WalkConnection walk;
+    if (walker == null) {
+      walk = _WalkConnection(
+        _estimateWalk(distanceMetres(origin, destination)),
+        const [],
+      );
+    } else {
+      if (maximum < 0) return null;
+      final connection = walker.route(origin, destination, maxMeters: maximum);
+      if (connection == null) return null;
+      walk = _WalkConnection.mapped(connection);
+    }
+    final minutes = walk.minutes;
     final arrival = start + minutes * 60;
     if (minutes > maxWalk || arrival > end) return null;
-    return _Best(
-      arrival,
-      0,
-      minutes,
-      _walk(null, origin, destination, start, minutes),
+    return _Best(arrival, 0, minutes, walk.step(null, start));
+  }
+
+  Map<int, _WalkConnection> _access(
+    GeoPoint point,
+    double maxMetres, {
+    bool reverse = false,
+  }) {
+    final key = (point.latitude, point.longitude, maxMetres, reverse);
+    if (_accessCache[key] case final cached?) return cached;
+    final result = _nearbyWalks(point, maxMetres, reverse: reverse);
+    if (_accessCache.length >= 64) _accessCache.remove(_accessCache.keys.first);
+    return _accessCache[key] = result;
+  }
+
+  Map<int, _WalkConnection> _nearbyWalks(
+    GeoPoint point,
+    double maxMetres, {
+    bool reverse = false,
+  }) {
+    final nearby = _near(point, maxMetres).toList(growable: false);
+    final walker = _walkingNetwork;
+    if (walker == null) {
+      return {
+        for (final (index, distance) in nearby)
+          index: _WalkConnection(_estimateWalk(distance), const []),
+      };
+    }
+    final routes = walker.routesFrom(
+      point,
+      [for (final (index, _) in nearby) stops[index].location],
+      maxMeters: maxMetres,
+      reverse: reverse,
     );
+    return {
+      for (final (position, (index, _)) in nearby.indexed)
+        if (routes[position] case final route?)
+          index: _WalkConnection.mapped(route),
+    };
   }
 
   Map<int, List<_Label>> _rideRound(
@@ -417,6 +494,7 @@ class SeattleScheduledNetwork {
                 _RideStep(
                   onVehicle.step,
                   pattern,
+                  trip,
                   stops,
                   from,
                   position,
@@ -448,12 +526,10 @@ class SeattleScheduledNetwork {
       final from = stops[entry.key].location;
       final transfers = _transferCache.putIfAbsent(
         entry.key,
-        () => [
-          for (final (index, distance) in _near(from, _transferMetres))
-            (index, _estimateWalk(distance)),
-        ],
+        () => _nearbyWalks(from, _transferMetres),
       );
-      for (final (index, minutes) in transfers) {
+      for (final MapEntry(key: index, value: transfer) in transfers.entries) {
+        final minutes = transfer.minutes;
         for (final label in entry.value) {
           final walk = label.walk + minutes;
           final time = label.time + minutes * 60 + _minimumTransferSeconds;
@@ -462,13 +538,7 @@ class SeattleScheduledNetwork {
               _isDominated(ready[index], time, walk)) {
             continue;
           }
-          final step = _walk(
-            label.step,
-            from,
-            stops[index].location,
-            label.time,
-            minutes,
-          );
+          final step = transfer.step(label.step, label.time);
           _addLabel(ready, index, _Label(time, walk, step));
         }
       }
@@ -577,24 +647,107 @@ class _Service {
     required this.type,
     required this.agency,
     required this.agencyUrl,
+    required this.fares,
   });
 
   final String name;
   final int type;
   final String? agency;
   final String? agencyUrl;
+  final List<_FareRule> fares;
 
   bool get isBus => type == 3 || type == 11 || (type >= 700 && type < 800);
   String get label =>
       isBus && !name.toLowerCase().startsWith('bus ') ? 'Bus $name' : name;
+
+  int? baseFare(String? origin, String? destination) {
+    var specificity = -1;
+    final prices = <int>{};
+    for (final rule in fares) {
+      if (!rule.applies(origin, destination)) continue;
+      if (rule.specificity < specificity) continue;
+      if (rule.specificity > specificity) {
+        prices.clear();
+        specificity = rule.specificity;
+      }
+      prices.add(rule.cents);
+    }
+    return prices.length == 1 ? prices.single : null;
+  }
+}
+
+class _FareRule {
+  const _FareRule(this.origin, this.destination, this.cents);
+
+  final String? origin;
+  final String? destination;
+  final int cents;
+
+  int get specificity =>
+      (origin == null ? 0 : 1) + (destination == null ? 0 : 1);
+
+  bool applies(String? from, String? to) =>
+      (origin == null || origin == from) &&
+      (destination == null || destination == to);
+}
+
+String _formatFare(int cents) {
+  final dollars = cents ~/ 100;
+  final remainder = cents % 100;
+  return remainder == 0
+      ? '\$$dollars'
+      : '\$$dollars.${remainder.toString().padLeft(2, '0')}';
 }
 
 class _Trip {
-  const _Trip(this.service, this.arrivals, this.departures);
+  const _Trip(
+    this.service,
+    this.arrivals,
+    this.departures, {
+    this.geometry,
+    this.baseFare,
+  });
 
   final int service;
   final Int32List arrivals;
   final Int32List departures;
+  final _TripGeometry? geometry;
+  final int? baseFare;
+}
+
+class _TripGeometry {
+  const _TripGeometry(this.points, this.stopPositions);
+
+  static const _coordinateScale = 1000000;
+  final Int32List points;
+  final List<num?> stopPositions;
+
+  List<GeoPoint> clip(int from, int to) {
+    final start = stopPositions[from];
+    final end = stopPositions[to];
+    if (start == null || end == null || end <= start) return const [];
+    return [
+      _at(start),
+      for (var index = start.floor() + 1; index < end; index++) _at(index),
+      _at(end),
+    ];
+  }
+
+  GeoPoint _at(num position) {
+    final index = position.floor() * 2;
+    final fraction = position - position.floor();
+    if (fraction == 0) {
+      return GeoPoint(
+        points[index] / _coordinateScale,
+        points[index + 1] / _coordinateScale,
+      );
+    }
+    double interpolate(int axis) =>
+        (points[index + axis] +
+            fraction * (points[index + 2 + axis] - points[index + axis])) /
+        _coordinateScale;
+    return GeoPoint(interpolate(0), interpolate(1));
+  }
 }
 
 class _Pattern {
@@ -684,13 +837,20 @@ class _Best {
   }
 }
 
-_Step? _walk(
-  _Step? previous,
-  GeoPoint from,
-  GeoPoint to,
-  int time,
-  int minutes,
-) => minutes == 0 ? previous : _WalkStep(previous, from, to, time, minutes);
+class _WalkConnection {
+  const _WalkConnection(this.minutes, this.path);
+
+  factory _WalkConnection.mapped(SeattleWalkingRoute route) => _WalkConnection(
+    (route.meters / SeattleScheduledNetwork._walkMetresPerMinute).ceil(),
+    route.path,
+  );
+
+  final int minutes;
+  final List<GeoPoint> path;
+
+  _Step? step(_Step? previous, int time) =>
+      minutes == 0 ? previous : _WalkStep(previous, path, time, minutes);
+}
 
 DateTime _dateTime(int seconds) =>
     timezone.TZDateTime.fromMillisecondsSinceEpoch(
@@ -706,10 +866,9 @@ sealed class _Step {
 }
 
 class _WalkStep extends _Step {
-  const _WalkStep(super.previous, this.from, this.to, this.time, this.minutes);
+  const _WalkStep(super.previous, this.path, this.time, this.minutes);
 
-  final GeoPoint from;
-  final GeoPoint to;
+  final List<GeoPoint> path;
   final int time;
   final int minutes;
 
@@ -719,7 +878,7 @@ class _WalkStep extends _Step {
     minutes: minutes,
     departure: _dateTime(time),
     arrival: _dateTime(time + minutes * 60),
-    path: [from, to],
+    path: path,
   );
 }
 
@@ -727,6 +886,7 @@ class _RideStep extends _Step {
   const _RideStep(
     super.previous,
     this.pattern,
+    this.trip,
     this.stops,
     this.from,
     this.to,
@@ -735,6 +895,7 @@ class _RideStep extends _Step {
   );
 
   final _Pattern pattern;
+  final _Trip trip;
   final List<SeattleStop> stops;
   final int from;
   final int to;
@@ -742,19 +903,26 @@ class _RideStep extends _Step {
   final int arrival;
 
   @override
-  TripLeg leg() => TripLeg(
-    kind: pattern.service.isBus ? LegKind.bus : LegKind.transit,
-    minutes: (arrival - departure + 59) ~/ 60,
-    departure: _dateTime(departure),
-    arrival: _dateTime(arrival),
-    service: pattern.service.label,
-    boardStop: stops[pattern.stops[from]].name,
-    exitStop: stops[pattern.stops[to]].name,
-    path: [
-      for (var position = from; position <= to; position++)
-        stops[pattern.stops[position]].location,
-    ],
-    agency: pattern.service.agency,
-    agencyUrl: pattern.service.agencyUrl,
-  );
+  TripLeg leg() {
+    final board = stops[pattern.stops[from]];
+    final exit = stops[pattern.stops[to]];
+    final service = pattern.service;
+    final fare =
+        trip.baseFare ?? service.baseFare(board.fareZone, exit.fareZone);
+    return TripLeg(
+      kind: service.isBus ? LegKind.bus : LegKind.transit,
+      minutes: (arrival - departure + 59) ~/ 60,
+      departure: _dateTime(departure),
+      arrival: _dateTime(arrival),
+      service: service.label,
+      fare: fare == null ? null : _formatFare(fare),
+      boardStop: board.name,
+      exitStop: exit.name,
+      boardPoint: board.location,
+      exitPoint: exit.location,
+      path: trip.geometry?.clip(from, to) ?? const [],
+      agency: service.agency,
+      agencyUrl: service.agencyUrl,
+    );
+  }
 }

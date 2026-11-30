@@ -9,6 +9,7 @@ import 'address_search.dart';
 import 'planning_worker.dart'
     if (dart.library.io) 'planning_worker_native.dart';
 import 'scheduled_network.dart';
+import 'walking_network.dart';
 
 const metroNotice =
     'Transit scheduling, geographic, and real-time data provided by permission of King County';
@@ -31,6 +32,7 @@ class SeattleMealProvider implements RouteProvider {
   SeattleMealProvider._();
   static final shared = SeattleMealProvider._();
   Future<PlanningRunner>? _worker;
+  Future<void>? _walkingReady;
 
   Future<PlanningRunner> _startWorker() async {
     Uint8List assetBytes(ByteData asset) =>
@@ -70,8 +72,32 @@ class SeattleMealProvider implements RouteProvider {
   Future<List<SeattleLocation>> locationSuggestions(String query) =>
       _send(query);
 
+  Future<void> _loadWalkingNetwork() async {
+    final data = await rootBundle.load(SeattleWalkingNetwork.assetPath);
+    await _send<bool>(
+      _WalkingAsset(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      ),
+    );
+  }
+
+  Future<void> _ensureWalkingNetwork() async {
+    final loading = _walkingReady ??= _loadWalkingNetwork();
+    try {
+      await loading;
+    } catch (_) {
+      if (identical(loading, _walkingReady)) _walkingReady = null;
+      throw const SeattlePlanningException(
+        'The Seattle walking network could not be loaded. Try again or open the trip in Google Maps.',
+      );
+    }
+  }
+
   @override
-  Future<TripPlan?> normal(TripRequest request) => _send(request);
+  Future<TripPlan?> normal(TripRequest request) async {
+    await _ensureWalkingNetwork();
+    return _send(request);
+  }
 
   @override
   Future<List<TripPlan>> search(TripRequest request, MealFilters filters) =>
@@ -81,7 +107,15 @@ class SeattleMealProvider implements RouteProvider {
     TripRequest request,
     MealFilters filters, {
     Iterable<String> excludedPlanIds = const [],
-  }) => _send((request, filters, excludedPlanIds.toSet()));
+  }) async {
+    await _ensureWalkingNetwork();
+    return _send((request, filters, excludedPlanIds.toSet()));
+  }
+}
+
+class _WalkingAsset {
+  const _WalkingAsset(this.bytes);
+  final Uint8List bytes;
 }
 
 Future<PlanningCommand> _initializePlanner(PlanningAssets assets) async {
@@ -111,6 +145,12 @@ Future<PlanningCommand> _initializePlanner(PlanningAssets assets) async {
     final planner = _SeattlePlanner(network, locations, venues);
     return (command) {
       try {
+        if (command is _WalkingAsset) {
+          network.setWalkingNetwork(
+            SeattleWalkingNetwork.fromGzipBytes(command.bytes),
+          );
+          return true;
+        }
         return switch (command) {
           String query => planner.locations.search(query),
           TripRequest request => planner.normal(request),
@@ -366,7 +406,8 @@ class _SeattlePlanner {
     mealMinutes: mealMinutes,
     mealStopAfterLeg: beforeMealLegs,
     mealArrival: mealArrival == null ? null : inSeattleTime(mealArrival),
-    note: 'Scheduled transit · Walking times are estimates.',
+    note:
+        'Scheduled transit · Walking times follow mapped paths at an estimated pace.',
   );
 
   static int _walkMinutes(List<TripLeg> legs) => legs

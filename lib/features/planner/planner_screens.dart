@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
+import 'geographic_route_map.dart';
 import 'google_dish_photo.dart';
+import 'planner_links.dart';
 import 'route_map.dart';
 
 class ShortlistScreen extends StatelessWidget {
@@ -35,18 +37,42 @@ class ShortlistScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final inlineActions =
+        selected.isStudy && MediaQuery.sizeOf(context).width >= 720;
     final shownPlans = plans.where((plan) => plan.restaurant != null).toList();
     final selectedNumber =
         shownPlans.indexWhere((plan) => plan.id == selected.id) + 1;
     final alternativeNumber = shownPlans.length == 2 && selectedNumber > 0
         ? 3 - selectedNumber
         : null;
+    final actions = _ActionBar(
+      inline: inlineActions,
+      leading: OutlinedButton(
+        onPressed: shownPlans.length < 2 ? null : onCompare,
+        style: _secondaryStyle,
+        child: const Tooltip(
+          message: 'Compare stops',
+          child: Icon(
+            Icons.compare_arrows,
+            semanticLabel: 'Compare stops',
+            size: 32,
+          ),
+        ),
+      ),
+      trailing: FilledButton(
+        onPressed: shownPlans.isEmpty ? null : onPreview,
+        style: _primaryStyle,
+        child: const Text('Preview trip'),
+      ),
+      leadingFlex: 2,
+      trailingFlex: 7,
+    );
     return Scaffold(
       backgroundColor: plannerBackground,
       appBar: _appBar('Choose a meal stop', onBack),
       body: _PlannerBody(
         children: [
-          _routeMap(
+          tripRouteMap(
             selected,
             overview: true,
             selectedNumber: selectedNumber,
@@ -55,7 +81,7 @@ class ShortlistScreen extends StatelessWidget {
                 ? (number) => onSelect(shownPlans[number - 1])
                 : null,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           _RestaurantCards(
             plans: shownPlans,
             selected: selected,
@@ -63,6 +89,7 @@ class ShortlistScreen extends StatelessWidget {
             dishPhotos: dishPhotos,
             onPhotos: onPhotos,
           ),
+          if (inlineActions) ...[const SizedBox(height: 5), actions],
           if (!selected.isStudy) ...[
             const SizedBox(height: 10),
             if (selected.restaurant?.menuVerified == false)
@@ -84,23 +111,7 @@ class ShortlistScreen extends StatelessWidget {
             ),
         ],
       ),
-      bottomNavigationBar: _ActionBar(
-        leading: OutlinedButton(
-          onPressed: shownPlans.length < 2 ? null : onCompare,
-          style: _secondaryStyle,
-          child: const Tooltip(
-            message: 'Compare stops',
-            child: Icon(Icons.compare_arrows, semanticLabel: 'Compare stops'),
-          ),
-        ),
-        trailing: FilledButton(
-          onPressed: shownPlans.isEmpty ? null : onPreview,
-          style: _primaryStyle,
-          child: const Text('Preview trip'),
-        ),
-        leadingFlex: 2,
-        trailingFlex: 7,
-      ),
+      bottomNavigationBar: inlineActions ? null : actions,
     );
   }
 }
@@ -120,31 +131,11 @@ class TripPreviewScreen extends StatelessWidget {
   final VoidCallback onBack;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: plannerBackground,
-    appBar: _appBar('Review the trip', onBack),
-    body: _PlannerBody(
-      children: [
-        _routeMap(plan, overview: false),
-        const SizedBox(height: 10),
-        _TripSummary(plan: plan),
-        if (!plan.isStudy) TripAttribution(source: plan.source),
-        if (plan.note case final note?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(2, 14, 2, 0),
-            child: Text(
-              note,
-              style: const TextStyle(fontSize: 15, color: plannerMuted),
-            ),
-          ),
-        const SizedBox(height: 10),
-        TripLegDetails(
-          plan: plan,
-          expanded: !plan.isStudy || plan.id != 'xian',
-        ),
-      ],
-    ),
-    bottomNavigationBar: _ActionBar(
+  Widget build(BuildContext context) {
+    final inlineActions =
+        plan.isStudy && MediaQuery.sizeOf(context).width >= 720;
+    final actions = _ActionBar(
+      inline: inlineActions,
       leading: OutlinedButton(
         onPressed: onNormal,
         style: _secondaryStyle,
@@ -155,8 +146,35 @@ class TripPreviewScreen extends StatelessWidget {
         style: _primaryStyle,
         child: const Text('Start'),
       ),
-    ),
-  );
+    );
+    return Scaffold(
+      backgroundColor: plannerBackground,
+      appBar: _appBar('Review the trip', onBack),
+      body: _PlannerBody(
+        children: [
+          tripRouteMap(plan, overview: false),
+          const SizedBox(height: 10),
+          _TripSummary(plan: plan),
+          if (inlineActions) ...[const SizedBox(height: 10), actions],
+          if (!plan.isStudy) TripAttribution(source: plan.source),
+          if (plan.note case final note?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 14, 2, 0),
+              child: Text(
+                note,
+                style: const TextStyle(fontSize: 17, color: plannerMuted),
+              ),
+            ),
+          const SizedBox(height: 10),
+          TripLegDetails(
+            plan: plan,
+            expanded: !plan.isStudy || plan.id != 'xian',
+          ),
+        ],
+      ),
+      bottomNavigationBar: inlineActions ? null : actions,
+    );
+  }
 }
 
 class RestaurantPhoto extends StatelessWidget {
@@ -211,16 +229,36 @@ AppBar _appBar(String title, VoidCallback onBack) => AppBar(
   backgroundColor: plannerBackground,
   foregroundColor: plannerInk,
   surfaceTintColor: Colors.transparent,
-  leading: BackButton(onPressed: onBack),
-  title: Text(
-    title,
-    style: const TextStyle(
-      fontFamily: 'Roboto',
-      fontSize: 23,
-      fontWeight: FontWeight.w800,
+  automaticallyImplyLeading: false,
+  titleSpacing: 0,
+  toolbarHeight: 66,
+  title: Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _plannerWidth),
+      child: Row(
+        children: [
+          BackButton(onPressed: onBack),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontFamily: 'Roboto',
+                fontSize: 25,
+                height: 1.05,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
     ),
   ),
 );
+
+const _plannerWidth = 520.0;
+const _plannerInset = 16.0;
 
 class _PlannerBody extends StatelessWidget {
   const _PlannerBody({required this.children});
@@ -234,9 +272,14 @@ class _PlannerBody extends StatelessWidget {
     child: Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
+        constraints: const BoxConstraints(maxWidth: _plannerWidth),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 5, 16, 18),
+          padding: const EdgeInsets.fromLTRB(
+            _plannerInset,
+            5,
+            _plannerInset,
+            18,
+          ),
           children: children,
         ),
       ),
@@ -245,26 +288,28 @@ class _PlannerBody extends StatelessWidget {
 }
 
 final _primaryStyle = FilledButton.styleFrom(
-  minimumSize: const Size(0, 54),
+  minimumSize: const Size(0, 66),
+  visualDensity: VisualDensity.standard,
   backgroundColor: plannerTeal,
   foregroundColor: Colors.white,
   textStyle: const TextStyle(
     fontFamily: 'Roboto',
-    fontSize: 19,
+    fontSize: 24,
     fontWeight: FontWeight.w800,
   ),
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
 );
 
 final _secondaryStyle = OutlinedButton.styleFrom(
-  minimumSize: const Size(0, 54),
+  minimumSize: const Size(0, 66),
+  visualDensity: VisualDensity.standard,
   backgroundColor: Colors.white,
   foregroundColor: plannerTeal,
   side: const BorderSide(color: plannerBorder),
   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
   textStyle: const TextStyle(
     fontFamily: 'Roboto',
-    fontSize: 17,
+    fontSize: 20,
     fontWeight: FontWeight.w800,
   ),
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -284,33 +329,41 @@ class _ActionBar extends StatelessWidget {
   const _ActionBar({
     required this.leading,
     required this.trailing,
+    required this.inline,
     this.leadingFlex = 1,
     this.trailingFlex = 1,
   });
 
   final Widget leading;
   final Widget trailing;
+  final bool inline;
   final int leadingFlex;
   final int trailingFlex;
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    minimum: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-    child: Align(
-      heightFactor: 1,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 488),
-        child: Row(
-          children: [
-            Expanded(flex: leadingFlex, child: leading),
-            const SizedBox(width: 10),
-            Expanded(flex: trailingFlex, child: trailing),
-          ],
+  Widget build(BuildContext context) {
+    final buttons = Row(
+      children: [
+        Expanded(flex: leadingFlex, child: leading),
+        const SizedBox(width: 12),
+        Expanded(flex: trailingFlex, child: trailing),
+      ],
+    );
+    if (inline) return buttons;
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(_plannerInset, 6, _plannerInset, 10),
+      child: Align(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: _plannerWidth - 2 * _plannerInset,
+          ),
+          child: buttons,
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _RestaurantCards extends StatelessWidget {
@@ -333,11 +386,16 @@ class _RestaurantCards extends StatelessWidget {
     builder: (context, constraints) {
       final scaledFont = MediaQuery.textScalerOf(context).scale(16);
       final twoColumns = constraints.maxWidth >= 320 && scaledFont <= 21;
+      final cardWidth = twoColumns
+          ? (constraints.maxWidth - 14) / 2
+          : constraints.maxWidth;
+      final scale = (cardWidth / 237).clamp(.76, 1.0);
       Widget card(int index) => _RestaurantCard(
         plan: plans[index],
         number: index + 1,
         selected: plans[index].id == selected.id,
         onTap: () => onSelect(plans[index]),
+        scale: scale,
         dishPhoto: dishPhotos[plans[index].id],
         onPhotos: onPhotos == null ? null : () => onPhotos!(plans[index]),
       );
@@ -357,7 +415,7 @@ class _RestaurantCards extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(child: card(index)),
-                    const SizedBox(width: 9),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: index + 1 < plans.length
                           ? card(index + 1)
@@ -381,6 +439,7 @@ class _RestaurantCard extends StatelessWidget {
     required this.number,
     required this.selected,
     required this.onTap,
+    required this.scale,
     this.dishPhoto,
     this.onPhotos,
   });
@@ -389,12 +448,24 @@ class _RestaurantCard extends StatelessWidget {
   final int number;
   final bool selected;
   final VoidCallback onTap;
+  final double scale;
   final DishPhotoSelection? dishPhoto;
   final VoidCallback? onPhotos;
 
   @override
   Widget build(BuildContext context) {
     final restaurant = plan.restaurant!;
+    final title = TextStyle(
+      fontSize: 23 * scale,
+      height: 1.05,
+      fontWeight: FontWeight.w800,
+      color: plannerInk,
+    );
+    final cardText = _cardText.copyWith(fontSize: 24 * scale);
+    final detail = cardText.copyWith(
+      fontSize: 22 * scale,
+      fontWeight: FontWeight.w800,
+    );
     final shape = RoundedRectangleBorder(
       side: BorderSide(
         color: selected ? plannerTeal : plannerBorder,
@@ -415,7 +486,12 @@ class _RestaurantCard extends StatelessWidget {
           onTap: onTap,
           splashColor: plannerMint.withValues(alpha: .55),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(9, 9, 9, 11),
+            padding: EdgeInsets.fromLTRB(
+              14 * scale,
+              15 * scale,
+              14 * scale,
+              17 * scale,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -424,32 +500,32 @@ class _RestaurantCard extends StatelessWidget {
                   children: [
                     ExcludeSemantics(
                       child: CircleAvatar(
-                        radius: 11,
+                        radius: 16 * scale,
                         backgroundColor: const Color(0xFF784921),
                         foregroundColor: Colors.white,
                         child: Text(
                           '$number',
-                          style: const TextStyle(
-                            fontSize: 13,
+                          style: TextStyle(
+                            fontSize: 20 * scale,
                             fontWeight: FontWeight.w800,
                           ),
                           textScaler: TextScaler.noScaling,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 5),
-                    Expanded(child: Text(restaurant.name, style: _cardTitle)),
+                    SizedBox(width: 6 * scale),
+                    Expanded(child: Text(restaurant.name, style: title)),
                     if (selected)
-                      const ExcludeSemantics(
+                      ExcludeSemantics(
                         child: Icon(
                           Icons.check_circle,
-                          size: 15,
+                          size: 19 * scale,
                           color: plannerTeal,
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: 16 * scale),
                 AspectRatio(
                   aspectRatio: 1.68,
                   child: onPhotos == null
@@ -490,33 +566,27 @@ class _RestaurantCard extends StatelessWidget {
                 ),
                 if (dishPhoto case final chosen?)
                   GoogleDishPhotoCredits(attributions: chosen.attributions),
-                const SizedBox(height: 7),
-                Text(
-                  restaurant.dish,
-                  style: _cardText.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 3),
+                SizedBox(height: 12 * scale),
+                Text(restaurant.dish, style: detail),
+                SizedBox(height: 5 * scale),
                 Text(
                   plan.addedTravelLabel,
-                  style: const TextStyle(
-                    fontSize: 18,
+                  style: TextStyle(
+                    fontSize: 26 * scale,
                     height: 1.13,
                     fontWeight: FontWeight.w800,
                     color: plannerTeal,
                   ),
                 ),
-                const SizedBox(height: 3),
+                SizedBox(height: 5 * scale),
                 Text(
                   restaurant.price != null
                       ? '\$${restaurant.price} per person'
                       : 'Price unavailable',
-                  style: _cardText,
+                  style: cardText,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Arrive ${tripTime(plan.arrival)}',
-                  style: _cardText.copyWith(fontWeight: FontWeight.w800),
-                ),
+                SizedBox(height: 6 * scale),
+                Text('Arrive ${tripTime(plan.arrival)}', style: detail),
               ],
             ),
           ),
@@ -526,13 +596,7 @@ class _RestaurantCard extends StatelessWidget {
   }
 }
 
-const _cardTitle = TextStyle(
-  fontSize: 16,
-  height: 1.05,
-  fontWeight: FontWeight.w800,
-  color: plannerInk,
-);
-const _cardText = TextStyle(fontSize: 15, height: 1.18, color: plannerInk);
+const _cardText = TextStyle(fontSize: 17, height: 1.18, color: plannerInk);
 
 class _Criteria extends StatelessWidget {
   const _Criteria({required this.filters, required this.onEdit});
@@ -555,7 +619,7 @@ class _Criteria extends StatelessWidget {
               '${filters.diet} · \$${filters.maxPrice} max · ${filters.maxWalk} min walk max\n'
               '${filters.minRating.toStringAsFixed(1)}+ rating · ${filters.maxAdded} min detour max',
               style: const TextStyle(
-                fontSize: 14,
+                fontSize: 16,
                 height: 1.3,
                 color: plannerInk,
                 fontWeight: FontWeight.w600,
@@ -579,63 +643,68 @@ class _TripSummary extends StatelessWidget {
   final TripPlan plan;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: plannerMint,
-      borderRadius: BorderRadius.circular(15),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 3,
-            children: [
-              Text(
-                'Arrive ${tripTime(plan.arrival)}',
-                style: const TextStyle(
-                  fontSize: 24,
-                  height: 1.1,
-                  fontWeight: FontWeight.w800,
-                  color: plannerInk,
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width - 2 * _plannerInset;
+    final scale = (width / (_plannerWidth - 2 * _plannerInset)).clamp(.76, 1.0);
+    final summary = _summaryText.copyWith(fontSize: 25 * scale);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: plannerMint,
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20 * scale,
+          16 * scale,
+          20 * scale,
+          19 * scale,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 3,
+              children: [
+                Text(
+                  'Arrive ${tripTime(plan.arrival)}',
+                  style: _summaryText.copyWith(fontSize: 34 * scale),
+                ),
+                Text(
+                  'By ${tripTime(plan.deadline)}',
+                  style: summary.copyWith(color: plannerTeal),
+                ),
+              ],
+            ),
+            SizedBox(height: 10 * scale),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 10,
+              runSpacing: 3,
+              children: [
+                Text('${plan.walkMinutes} min walk', style: summary),
+                Text(plan.addedTravelLabel, style: summary),
+              ],
+            ),
+            if (plan.journeyFare case final fare?)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Transit fare $fare',
+                  style: summary.copyWith(color: plannerTeal),
                 ),
               ),
-              Text(
-                'By ${tripTime(plan.deadline)}',
-                style: _summaryText.copyWith(color: plannerTeal),
-              ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 10,
-            runSpacing: 3,
-            children: [
-              Text('${plan.walkMinutes} min walk', style: _summaryText),
-              Text(plan.addedTravelLabel, style: _summaryText),
-            ],
-          ),
-          if (plan.journeyFare case final fare?)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                'Transit fare $fare',
-                style: _summaryText.copyWith(color: plannerTeal),
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 const _summaryText = TextStyle(
-  fontSize: 17,
+  fontSize: 18,
   height: 1.15,
   color: plannerInk,
   fontWeight: FontWeight.w800,
@@ -761,35 +830,77 @@ class _DetailRow extends StatelessWidget {
   );
 }
 
-PlannerRouteMap _routeMap(
+Widget tripRouteMap(
   TripPlan plan, {
-  required bool overview,
+  bool overview = false,
   int selectedNumber = 2,
   int? alternativeNumber,
   ValueChanged<int>? onSelectMeal,
-}) => PlannerRouteMap(
-  overview: overview,
-  segments: [
-    for (final leg in plan.legs)
-      MapSegment(
-        minutes: leg.minutes,
-        service: leg.kind == LegKind.walk
-            ? null
-            : (leg.service ?? (leg.kind == LegKind.bus ? 'Bus' : 'Transit')),
-        departure: leg.kind == LegKind.walk ? null : tripTime(leg.departure),
-        fare: leg.fare,
-        bus: leg.kind == LegKind.bus,
-      ),
-  ],
-  origin: plan.origin,
-  destination: plan.destination,
-  mealMinutes: plan.mealMinutes,
-  mealAfterSegment: _mealAfter(plan),
-  reference: plan.isStudy,
-  selectedNumber: selectedNumber,
-  alternativeNumber: alternativeNumber,
-  onSelectMeal: onSelectMeal,
-);
+}) {
+  if (plan.source == TripSource.seattle) {
+    return GeographicRouteMap(plan: plan, overview: overview);
+  }
+  if (plan.source == TripSource.google) {
+    return Builder(
+      builder: (context) {
+        final meal = plan.restaurant;
+        Widget directions(String from, String to, String title) =>
+            OutlinedButton.icon(
+              onPressed: () => openExternal(
+                context,
+                tripDirections(
+                  from,
+                  to,
+                  onFoot: plan.legs.every((leg) => !leg.isTransit),
+                ),
+              ),
+              icon: const Icon(Icons.map_outlined),
+              label: Text(title),
+            );
+        return meal == null
+            ? directions(
+                plan.origin,
+                plan.destination,
+                'Open map in Google Maps',
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  directions(plan.origin, meal.routingName, 'Map to lunch'),
+                  directions(
+                    meal.routingName,
+                    plan.destination,
+                    'Map after lunch',
+                  ),
+                ],
+              );
+      },
+    );
+  }
+  return PlannerRouteMap(
+    overview: overview,
+    segments: [
+      for (final leg in plan.legs)
+        MapSegment(
+          minutes: leg.minutes,
+          service: leg.kind == LegKind.walk
+              ? null
+              : (leg.service ?? (leg.kind == LegKind.bus ? 'Bus' : 'Transit')),
+          departure: leg.kind == LegKind.walk ? null : tripTime(leg.departure),
+          fare: leg.fare,
+          bus: leg.kind == LegKind.bus,
+        ),
+    ],
+    origin: plan.origin,
+    destination: plan.destination,
+    mealMinutes: plan.mealMinutes,
+    mealAfterSegment: _mealAfter(plan),
+    selectedNumber: selectedNumber,
+    alternativeNumber: alternativeNumber,
+    onSelectMeal: onSelectMeal,
+  );
+}
 
 int _mealAfter(TripPlan plan) {
   if (plan.mealStopAfterLeg case final legCount?) return legCount - 1;

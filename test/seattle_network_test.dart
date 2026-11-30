@@ -75,6 +75,7 @@ void main() {
     expect(leg.boardStop, 'Airport Station');
     expect(leg.exitStop, 'North End');
     expect(leg.fare, isNull);
+    expect(leg.path, isEmpty);
     expect(
       schedule.route(
         origin,
@@ -85,6 +86,95 @@ void main() {
       ),
       isNull,
     );
+  });
+
+  test('clips the chosen vehicle shape and prices its boarding zones', () {
+    final schedule = SeattleScheduledNetwork.fromJson({
+      'stops': [
+        ['a', 'First stop', origin.latitude, origin.longitude, 'A'],
+        ['b', 'Last stop', destination.latitude, destination.longitude, 'B'],
+      ],
+      'routes': [
+        [
+          '8',
+          3,
+          'Metro',
+          null,
+          [
+            [null, null, 300],
+            ['A', 'B', 325],
+          ],
+        ],
+      ],
+      'services': [
+        [20261130],
+      ],
+      'trips': [
+        [
+          0,
+          0,
+          [
+            [0, 36000, 36000],
+            [1, 37800, 37800],
+          ],
+          0,
+          500,
+        ],
+        [
+          0,
+          0,
+          [
+            [0, 36300, 36300],
+            [1, 37200, 37200],
+          ],
+          1,
+          null,
+        ],
+      ],
+      'shapes': [
+        [47580000, -122330000, 47630000, -122330000],
+        [
+          47560000,
+          -122340000,
+          47600000,
+          -122340000,
+          47600000,
+          -122320000,
+          47660000,
+          -122320000,
+        ],
+      ],
+      'shapeAlignments': [
+        [
+          0,
+          [0, 1],
+        ],
+        [
+          1,
+          [0.5, 2.5],
+        ],
+      ],
+    });
+    final ride = schedule
+        .route(
+          origin,
+          destination,
+          departure: localTime(30, 9, 55),
+          deadline: localTime(30, 10, 25),
+          maxWalk: 0,
+        )!
+        .legs
+        .single;
+    expect(ride.departure, localTime(30, 10, 5));
+    expect(ride.fare, r'$3.25');
+    expect(ride.boardPoint?.longitude, origin.longitude);
+    expect(ride.exitPoint?.longitude, destination.longitude);
+    expect(ride.path.map((point) => (point.latitude, point.longitude)), [
+      (47.58, -122.34),
+      (47.60, -122.34),
+      (47.60, -122.32),
+      (47.63, -122.32),
+    ]);
   });
 
   test(

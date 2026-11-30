@@ -9,7 +9,7 @@ Eat Mode is a transit trip planner for the web, Android, and iOS. It finds meal 
 3. Pick a restaurant and preview the rides, walking segments, transfers and arrival. Confirm any missing menu, price or opening-hour details with the venue. You can open its listing in Google Maps.
 4. Start the trip and open directions to the restaurant or onward to the destination. If you miss a connection or a restaurant closes, tap **Replan a disruption** and choose your current stop. The planner carries your meal filters forward.
 
-The offline network uses agency timetables and King County address points. Walking times from the selected address to the stop are estimates. Check current service changes and fares with the transit agency. OpenStreetMap supplies restaurant locations. Confirm menus and prices with the venue. The [data folder](assets/service/README.md) gives coverage, attribution and refresh commands. **Open a trip in Google Maps** computes directions when it opens and works wherever Google Maps offers transit.
+The Seattle map draws actual streets, paths and parks from OpenStreetMap. Yellow follows the published bus shapes, blue shows other transit, and teal dots follow mapped walking paths. The map shows each ride's departure, duration and published adult single-ride fare where available. Stops mark the actual boarding and exit points. Walking times use a 4 km/h pace. Confirm current service and transfer credits with the agency, and menus and prices with the venue. The [data folder](assets/service/README.md) gives coverage, attribution and refresh commands. **Open a trip in Google Maps** computes directions when it opens and works wherever Google Maps offers transit.
 
 ## Google Maps Platform
 

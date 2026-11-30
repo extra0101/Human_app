@@ -15,9 +15,12 @@ import zipfile
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
+
+from gtfs_geometry import encoded_points, read_shapes, shape_anchors, shape_distance
 
 ROOT = Path(__file__).resolve().parents[1]
 METRO_GTFS = "https://metro.kingcounty.gov/GTFS/google_transit.zip"
@@ -126,11 +129,35 @@ def stop_index(archive, namespace):
                     row["stop_name"],
                     latitude,
                     longitude,
+                    row.get("zone_id") or None,
                 ]
     return stops
 
 
-def route_index(archive):
+def fare_index(archive):
+    if "fare_attributes.txt" not in archive.namelist():
+        return {}, {}
+    with rows(archive, "fare_attributes") as table:
+        by_id = {
+            row["fare_id"]: int(Decimal(row["price"]) * 100)
+            for row in table if row["currency_type"] == "USD"
+        }
+    by_route = defaultdict(list)
+    if "fare_rules.txt" in archive.namelist():
+        with rows(archive, "fare_rules") as table:
+            for row in table:
+                route = row.get("route_id")
+                fare = by_id.get(row["fare_id"])
+                if route and fare is not None and not row.get("contains_id"):
+                    by_route[route].append([
+                        row.get("origin_id") or None,
+                        row.get("destination_id") or None,
+                        fare,
+                    ])
+    return by_id, by_route
+
+
+def route_index(archive, fares):
     with rows(archive, "agency") as table:
         agencies = {row.get("agency_id", ""): row for row in table}
     result = {}
@@ -143,6 +170,7 @@ def route_index(archive):
                 int(row["route_type"]),
                 agency["agency_name"],
                 public_url(agency["agency_url"]),
+                fares.get(row["route_id"], []),
             ]
     return result
 
@@ -164,6 +192,7 @@ def collect_calls(archive, known_trips, known_stops):
                 gtfs_seconds(row["arrival_time"]),
                 gtfs_seconds(row["departure_time"]),
                 flags,
+                shape_distance(row.get("shape_dist_traveled")),
             ))
     return calls
 
@@ -192,20 +221,34 @@ def append_feed(result, payload, namespace, url, terms, reference):
             raise RuntimeError(f"{namespace} feed has no service on {reference}")
 
         stops = stop_index(archive, namespace)
-        routes = route_index(archive)
+        trip_fares, route_fares = fare_index(archive)
+        routes = route_index(archive, route_fares)
         with rows(archive, "trips") as table:
             trips = {
-                row["trip_id"]: (row["route_id"], row["service_id"])
+                row["trip_id"]: (
+                    row["route_id"], row["service_id"], row.get("shape_id"),
+                    trip_fares.get(row.get("fare_id")),
+                )
                 for row in table if row["service_id"] in calendars
             }
         calls = collect_calls(archive, trips, stops)
+        shape_indices = {}
+        alignments = {}
+        shapes = {}
+        if "shapes.txt" in archive.namelist():
+            used = {trips[trip][2] for trip, entries in calls.items() if len(entries) >= 2}
+            with rows(archive, "shapes") as table:
+                shapes = read_shapes(table, used)
+            for identifier, shape in shapes.items():
+                shape_indices[identifier] = len(result["shapes"])
+                result["shapes"].append(encoded_points(shape))
         lines = {}
         schedules = {}
         stations = {}
         for trip, entries in calls.items():
             if len(entries) < 2:
                 continue
-            route, service = trips[trip]
+            route, service, shape_id, fare = trips[trip]
             if route not in lines:
                 lines[route] = len(result["routes"])
                 result["routes"].append(routes[route])
@@ -213,7 +256,8 @@ def append_feed(result, payload, namespace, url, terms, reference):
                 schedules[service] = len(result["services"])
                 result["services"].append([date_key(day) for day in calendars[service]])
             trip_calls = []
-            for _, stop, arrival, depart, flags in sorted(entries):
+            entries.sort(key=lambda entry: entry[0])
+            for _, stop, arrival, depart, flags, _ in entries:
                 if stop not in stations:
                     stations[stop] = len(result["stops"])
                     result["stops"].append(stops[stop])
@@ -221,7 +265,19 @@ def append_feed(result, payload, namespace, url, terms, reference):
                 if flags:
                     call.append(flags)
                 trip_calls.append(call)
-            result["trips"].append([lines[route], schedules[service], trip_calls])
+            alignment_index = None
+            if shape_id in shapes:
+                alignment_key = (shape_id, tuple((entry[1], entry[5]) for entry in entries))
+                if alignment_key not in alignments:
+                    points = [tuple(stops[entry[1]][2:4]) for entry in entries]
+                    anchors = shape_anchors(shapes[shape_id], points, [entry[5] for entry in entries])
+                    if anchors and sum(anchor is not None for anchor in anchors) >= 2:
+                        alignments[alignment_key] = len(result["shapeAlignments"])
+                        result["shapeAlignments"].append([shape_indices[shape_id], anchors])
+                    else:
+                        alignments[alignment_key] = None
+                alignment_index = alignments[alignment_key]
+            result["trips"].append([lines[route], schedules[service], trip_calls, alignment_index, fare])
     result["sources"].append({
         "namespace": namespace,
         "url": url,
@@ -366,6 +422,8 @@ def main():
         "stops": [],
         "routes": [],
         "trips": [],
+        "shapes": [],
+        "shapeAlignments": [],
         "services": [],
         "sources": [],
         "generatedAt": source_time(),

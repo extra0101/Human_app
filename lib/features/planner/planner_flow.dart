@@ -368,15 +368,19 @@ class _PlannerFlowState extends State<PlannerFlow> {
     children: [
       _ModeLine(source: source),
       const SizedBox(height: 14),
-      Text(request.origin, style: Theme.of(context).textTheme.headlineMedium),
-      const Padding(
-        padding: EdgeInsets.symmetric(vertical: 3),
-        child: Icon(Icons.south, color: teal),
-      ),
-      Text(
-        request.destination,
-        style: Theme.of(context).textTheme.headlineMedium,
-      ),
+      if (normal case final plan? when isReal)
+        tripRouteMap(plan)
+      else ...[
+        Text(request.origin, style: Theme.of(context).textTheme.headlineMedium),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 3),
+          child: Icon(Icons.south, color: teal),
+        ),
+        Text(
+          request.destination,
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+      ],
       const SizedBox(height: 16),
       Container(
         padding: const EdgeInsets.all(17),

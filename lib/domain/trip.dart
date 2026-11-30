@@ -103,6 +103,8 @@ class TripLeg {
     this.fare,
     this.boardStop,
     this.exitStop,
+    this.boardPoint,
+    this.exitPoint,
     this.path = const [],
     this.agency,
     this.agencyUrl,
@@ -116,6 +118,8 @@ class TripLeg {
   final String? fare;
   final String? boardStop;
   final String? exitStop;
+  final GeoPoint? boardPoint;
+  final GeoPoint? exitPoint;
   final List<GeoPoint> path;
   final String? agency;
   final String? agencyUrl;

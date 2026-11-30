@@ -26,6 +26,7 @@ flutter:
     - assets/images/
     - assets/fonts/LICENSE-Roboto.txt
     - assets/service/
+    - assets/streets/
   fonts:
     - family: Roboto
       fonts:

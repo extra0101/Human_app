@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:human_app/data/seattle/seattle_meal_provider.dart';
+import 'package:human_app/data/seattle/scheduled_network.dart';
 import 'package:human_app/domain/trip.dart';
 
 void main() {
@@ -47,10 +48,11 @@ void main() {
       final direct = await provider.normal(request);
       expect(direct, isNotNull);
       expect(direct!.source, TripSource.seattle);
-      expect(
-        direct.legs.any((leg) => leg.isTransit && leg.boardStop != null),
-        isTrue,
-      );
+      final ride = direct.legs.firstWhere((leg) => leg.isTransit);
+      expect(ride.boardPoint, isNotNull);
+      expect(ride.exitPoint, isNotNull);
+      expect(ride.path.length, greaterThan(2));
+      expect(ride.fare, r'$3');
       const limits = MealFilters(maxWalk: 35, maxAdded: 50);
       final plans = await provider.search(request, limits);
       expect(plans.length, greaterThan(1));
@@ -93,13 +95,11 @@ void main() {
       expect(addressTrip, isNotNull);
       expect(addressTrip!.origin, address.name);
       expect(addressTrip.legs.first.kind, LegKind.walk);
+      final accessPath = addressTrip.legs.first.path;
+      expect(accessPath.length, greaterThan(1));
       expect(
-        addressTrip.legs.first.path.first.latitude,
-        address.location.latitude,
-      );
-      expect(
-        addressTrip.legs.first.path.first.longitude,
-        address.location.longitude,
+        SeattleScheduledNetwork.distanceMetres(accessPath.first, address.location),
+        lessThan(130),
       );
 
       final stadium = (await provider.locationSuggestions('uw stadium')).single;
@@ -124,6 +124,7 @@ void main() {
       expect(campusTrip.legs, isNotEmpty);
       expect(campusTrip.legs.every((leg) => leg.kind == LegKind.walk), isTrue);
       expect(campusTrip.walkMinutes, greaterThan(0));
+      expect(campusTrip.legs.single.path.length, greaterThan(5));
       expect(await provider.locationSuggestions('Nasai Teriyaki'), isNotEmpty);
     },
     timeout: const Timeout(Duration(minutes: 2)),

@@ -14,12 +14,12 @@ const plannerBackground = Color(0xFFEFF4F2);
 const _land = Color(0xFFEDF2E9);
 const _water = Color(0xFFDFEDF0);
 const _park = Color(0xFFDDE9D9);
-const _bus = Color(0xFFFFC435);
-const _busOutline = Color(0xFF795600);
-const _rail = Color(0xFF4D76C0);
-const _railOutline = Color(0xFF213E72);
-const _walking = Color(0xFF125C56);
-const _red = Color(0xFFA72F2F);
+const busRoute = Color(0xFFFFC435);
+const busRouteOutline = Color(0xFF795600);
+const railRoute = Color(0xFF4D76C0);
+const railRouteOutline = Color(0xFF213E72);
+const walkRoute = Color(0xFF125C56);
+const routeCallout = Color(0xFFA72F2F);
 const _other = Color(0xFF784921);
 
 class MapSegment {
@@ -374,7 +374,7 @@ class _RoutePainter extends CustomPainter {
       'Walk ${segments[0].minutes} min',
       const Offset(157, 294),
       18,
-      color: _walking,
+      color: walkRoute,
       maxWidth: 152,
     );
     _label(
@@ -382,7 +382,7 @@ class _RoutePainter extends CustomPainter {
       'Walk ${segments[2].minutes} min',
       const Offset(211, 215),
       18,
-      color: _walking,
+      color: walkRoute,
       maxWidth: 110,
     );
     _label(
@@ -390,7 +390,7 @@ class _RoutePainter extends CustomPainter {
       'Walk ${segments[3].minutes} min',
       const Offset(211, 107),
       18,
-      color: _walking,
+      color: walkRoute,
       maxWidth: 110,
     );
     _stroke(canvas, const [Offset(257, 180), Offset(265, 173)], plannerTeal, 2);
@@ -558,18 +558,18 @@ class _RoutePainter extends CustomPainter {
       _paintLine(
         canvas,
         path,
-        segment.bus ? _busOutline : _railOutline,
+        segment.bus ? busRouteOutline : railRouteOutline,
         isOverview ? 7 : 10,
       );
       _paintLine(
         canvas,
         path,
-        segment.bus ? _bus : _rail,
+        segment.bus ? busRoute : railRoute,
         isOverview ? 4.5 : 7,
       );
       return;
     }
-    final dot = Paint()..color = _walking;
+    final dot = Paint()..color = walkRoute;
     for (final metric in path.computeMetrics()) {
       for (
         var offset = 1.0;
@@ -623,8 +623,15 @@ class _RoutePainter extends CustomPainter {
       _circle(canvas, center, radius, plannerInk);
 
   void _stop(Canvas canvas, Offset point) {
-    _circle(canvas, point, 7, Colors.white, outline: _busOutline, edge: 2.8);
-    canvas.drawCircle(point, 3.3, Paint()..color = _busOutline);
+    _circle(
+      canvas,
+      point,
+      7,
+      Colors.white,
+      outline: busRouteOutline,
+      edge: 2.8,
+    );
+    canvas.drawCircle(point, 3.3, Paint()..color = busRouteOutline);
   }
 
   void _number(
@@ -649,7 +656,7 @@ class _RoutePainter extends CustomPainter {
 
   void _arrow(Canvas canvas, double x, double start, double end) {
     final direction = end > start ? 1 : -1;
-    _stroke(canvas, [Offset(x, start), Offset(x, end)], _red, 1.55);
+    _stroke(canvas, [Offset(x, start), Offset(x, end)], routeCallout, 1.55);
     _stroke(
       canvas,
       [
@@ -657,7 +664,7 @@ class _RoutePainter extends CustomPainter {
         Offset(x, end),
         Offset(x + 3.2, end - 4 * direction),
       ],
-      _red,
+      routeCallout,
       1.55,
     );
   }
