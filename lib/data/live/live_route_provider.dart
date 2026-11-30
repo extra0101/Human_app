@@ -178,6 +178,14 @@ class LiveRouteProvider implements RouteProvider {
     evidence: data['evidence'] as String? ?? '',
     menuUrl: data['menuUrl'] as String?,
     address: data['address'] as String?,
+    googleMapsUrl: data['googleMapsUrl'] as String?,
+    attributions: {
+      for (final item
+          in (data['attributions'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>())
+        if (item['provider'] case final String name)
+          name: item['url'] as String?,
+    },
   );
 
   static TripLeg _parseLeg(Map<String, dynamic> data) => TripLeg(

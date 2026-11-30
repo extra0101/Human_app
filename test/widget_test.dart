@@ -14,7 +14,10 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(const HumanApp());
     await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Eat Mode'), 180);
+    await tester.scrollUntilVisible(find.text('Part 3 example'), 160);
+    await tester.tap(find.text('Part 3 example'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Eat Mode'), 180);
     await tester.tap(find.text('Eat Mode'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -33,6 +36,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const HumanApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Part 3 example'), 160);
+    await tester.tap(find.text('Part 3 example'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Eat Mode'));
     await tester.pumpAndSettle();
@@ -67,6 +73,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const HumanApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Part 3 example'), 160);
+    await tester.tap(find.text('Part 3 example'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Eat Mode'));
     await tester.pumpAndSettle();

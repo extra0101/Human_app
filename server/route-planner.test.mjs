@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import test from 'node:test';
+import { createLiveService } from './live-service.mjs';
 import { decodePolyline, GoogleTripPlanner, openForMeal, parseRoute, readTripInput } from './route-planner.mjs';
 
 const minute = 60_000;
@@ -84,6 +86,7 @@ test('plans both transit halves and preserves unknown menu and transfer prices',
     rating: 4.4,
     servesVegetarianFood: true,
     websiteUri: 'https://example.com/menu',
+    googleMapsUri: 'https://maps.google.com/?cid=123',
     formattedAddress: '2 Example St, Seattle, WA',
   };
   const allPlaces = [
@@ -115,6 +118,7 @@ test('plans both transit halves and preserves unknown menu and transfer prices',
   const [meal] = candidates;
   assert.equal(meal.restaurant.price, null);
   assert.equal(meal.restaurant.menuUrl, 'https://example.com/menu');
+  assert.equal(meal.restaurant.googleMapsUrl, 'https://maps.google.com/?cid=123');
   assert.match(meal.restaurant.evidence, /lists vegetarian food/);
   assert.equal(meal.mealArrival, departure + 19 * minute);
   assert.equal(meal.mealStopAfterLeg, 3);
@@ -123,4 +127,86 @@ test('plans both transit halves and preserves unknown menu and transfer prices',
   assert.equal(meal.journeyFare, '$3 to meal');
   assert.equal(calls.find((call) => call.origin?.placeId).departureTime, '2026-11-30T19:49:00.000Z');
   assert.deepEqual((await planner.plan({ ...request, excludedPlaceIds: ['good'] })).candidates, []);
+});
+
+test('plans a trip through the HTTP service and guards authorization, input and quota', async (t) => {
+  const token = 'loopback-test-token-example';
+  const calls = [];
+  const planner = new GoogleTripPlanner({
+    key: 'fake-test-key',
+    fetcher: async (url, options) => {
+      const body = JSON.parse(options.body);
+      calls.push(url);
+      assert.equal(options.headers['X-Goog-Api-Key'], 'fake-test-key');
+      assert.equal(options.method, 'POST');
+      if (url === 'https://places.googleapis.com/v1/places:searchNearby') {
+        assert.match(options.headers['X-Goog-FieldMask'], /places\.googleMapsUri/);
+        assert.deepEqual(body.includedTypes, ['restaurant']);
+        assert.ok(body.locationRestriction.circle.radius > 0);
+        return Response.json({ places: [{
+          id: 'place-without-site',
+          displayName: { text: 'Example café' },
+          formattedAddress: '1 First Ave, Seattle, WA',
+          attributions: [{ provider: 'Venue source', providerUri: 'https://example.com/source' }],
+        }] });
+      }
+      assert.equal(url, 'https://routes.googleapis.com/directions/v2:computeRoutes');
+      assert.equal(body.travelMode, 'TRANSIT');
+      assert.match(options.headers['X-Goog-FieldMask'], /routes\.legs\.steps\.transitDetails\.stopDetails/);
+      const ride = body.origin.placeId || body.destination.placeId ? 15 : 35;
+      return Response.json({ routes: [route(Date.parse(body.departureTime), ride)] });
+    },
+  });
+  const service = createLiveService({ planner, token, requestLimit: 1, clock: () => departure });
+  const listening = once(service, 'listening');
+  service.listen(0, '127.0.0.1');
+  await listening;
+  t.after(() => new Promise((resolve, reject) => service.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${service.address().port}`;
+  const request = {
+    origin: 'Beacon Hill Station, Seattle, WA',
+    destination: 'Pike Place Market, Seattle, WA',
+    departure: new Date(departure + minute).toISOString(),
+    deadline: new Date(departure + 120 * minute).toISOString(),
+    filters: { diet: 'Any', maxPrice: 30, maxWalk: 25, maxAdded: 30, minRating: 4, mealMinutes: 30 },
+  };
+  const sendPlan = (body, { authorized = true, contentType = 'application/json' } = {}) => fetch(`${base}/v1/plan`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': contentType,
+      ...(authorized ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body,
+  });
+  const health = await fetch(`${base}/health`);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: 'ok' });
+  assert.equal((await sendPlan('{}', { authorized: false })).status, 401);
+  assert.equal((await sendPlan('{}', { contentType: 'text/plain' })).status, 415);
+  assert.equal((await sendPlan('{')).status, 400);
+  assert.equal((await sendPlan('x'.repeat(8193))).status, 413);
+  assert.equal((await sendPlan(JSON.stringify({ ...request, deadline: request.departure }))).status, 400);
+  assert.equal(calls.length, 0);
+
+  const response = await sendPlan(JSON.stringify(request), { contentType: 'application/json; charset=utf-8' });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  const { normal, candidates } = await response.json();
+  assert.equal(normal.legs[1].service, 'Bus 7');
+  assert.equal(candidates.length, 1);
+  const { restaurant } = candidates[0];
+  assert.equal(restaurant.menuUrl, null);
+  const listing = new URL(restaurant.googleMapsUrl);
+  assert.equal(listing.origin, 'https://www.google.com');
+  assert.equal(listing.pathname, '/maps/search/');
+  assert.equal(listing.searchParams.get('api'), '1');
+  assert.equal(listing.searchParams.get('query_place_id'), 'place-without-site');
+  assert.equal(listing.searchParams.get('query'), '1 First Ave, Seattle, WA');
+  assert.deepEqual(restaurant.attributions, [{ provider: 'Venue source', url: 'https://example.com/source' }]);
+  assert.equal(calls.length, 4);
+
+  const capped = await sendPlan(JSON.stringify(request));
+  assert.equal(capped.status, 429);
+  assert.equal(capped.headers.get('Retry-After'), '60');
+  assert.equal(calls.length, 4);
 });

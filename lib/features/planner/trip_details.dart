@@ -26,6 +26,14 @@ Uri transitDirections(String origin, String destination) =>
       'travelmode': 'transit',
     });
 
+String _mapsEndpoint(String name, GeoPoint? point) =>
+    point == null ? name : '${point.latitude},${point.longitude}';
+
+Uri? _webLink(String? address) {
+  final link = Uri.tryParse(address ?? '');
+  return link?.scheme == 'https' || link?.scheme == 'http' ? link : null;
+}
+
 class MenuScreen extends StatelessWidget {
   const MenuScreen({super.key, required this.restaurant, required this.onBack});
 
@@ -34,7 +42,15 @@ class MenuScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final menu = Uri.tryParse(restaurant.menuUrl ?? '');
+    final menu = _webLink(restaurant.menuUrl);
+    final maps =
+        _webLink(restaurant.googleMapsUrl) ??
+        (restaurant.location == null
+            ? null
+            : Uri.https('www.google.com', '/maps/search/', {
+                'api': '1',
+                'query': _mapsEndpoint(restaurant.name, restaurant.location),
+              }));
     return Scaffold(
       appBar: AppBar(
         title: const Text('Menu details'),
@@ -84,8 +100,7 @@ class MenuScreen extends StatelessWidget {
                 ),
             ],
           ),
-          if (menu != null &&
-              (menu.scheme == 'https' || menu.scheme == 'http')) ...[
+          if (menu != null) ...[
             const SizedBox(height: 14),
             OutlinedButton.icon(
               onPressed: () => openExternal(context, menu),
@@ -93,6 +108,22 @@ class MenuScreen extends StatelessWidget {
               label: const Text('Restaurant website'),
             ),
           ],
+          if (maps != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => openExternal(context, maps),
+              icon: const Icon(Icons.map_outlined),
+              label: const Text('View place in Google Maps'),
+            ),
+          ],
+          for (final credit in restaurant.attributions.entries)
+            if (_webLink(credit.value) case final url?)
+              TextButton(
+                onPressed: () => openExternal(context, url),
+                child: Text(credit.key),
+              )
+            else
+              Text(credit.key),
         ],
       ),
     );
@@ -134,7 +165,7 @@ class CompareScreen extends StatelessWidget {
               Text('${plan.walkMinutes} min walk · ${plan.addedTravelLabel}'),
               if (plan.restaurant!.price != null)
                 Text('\$${plan.restaurant!.price} per person'),
-              if (plan.isLive && !plan.restaurant!.menuVerified)
+              if (!plan.isStudy && !plan.restaurant!.menuVerified)
                 const Text('Check the menu and meal price'),
               const SizedBox(height: 6),
               OutlinedButton(
@@ -193,7 +224,7 @@ class ConfirmationScreen extends StatelessWidget {
             restaurant?.name ?? 'Normal route',
             style: Theme.of(context).textTheme.headlineMedium,
           ),
-          if (!plan.isLive) const Text('Simulated trip'),
+          if (plan.isStudy) const Text('Simulated trip'),
           const SizedBox(height: 14),
           _Panel(
             color: mint,
@@ -249,15 +280,11 @@ class ConfirmationScreen extends StatelessWidget {
               ],
             ),
           ],
-          if (plan.isLive) ...[
+          if (!plan.isStudy) ...[
             const SizedBox(height: 12),
-            Text(
-              [
-                plan.journeyFare ?? 'Transit fare unavailable',
-                'Google Maps',
-              ].join(' · '),
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
+            TripLegDetails(plan: plan),
+            Text(plan.journeyFare ?? 'Check fares with your transit agency.'),
+            TripAttribution(source: plan.source),
             for (final agency in {
               for (final leg in plan.legs)
                 if (leg.agency != null) leg.agency!: leg.agencyUrl,
@@ -273,17 +300,23 @@ class ConfirmationScreen extends StatelessWidget {
                 Text(agency.key),
           ],
           const SizedBox(height: 16),
-          if (plan.isLive)
+          if (!plan.isStudy)
             FilledButton.icon(
               onPressed: () => openExternal(
                 context,
                 transitDirections(
                   afterLunch && restaurant != null
-                      ? restaurant.routingName
-                      : plan.origin,
+                      ? _mapsEndpoint(
+                          restaurant.routingName,
+                          restaurant.location,
+                        )
+                      : _mapsEndpoint(plan.origin, plan.originPoint),
                   afterLunch || restaurant == null
-                      ? plan.destination
-                      : restaurant.routingName,
+                      ? _mapsEndpoint(plan.destination, plan.destinationPoint)
+                      : _mapsEndpoint(
+                          restaurant.routingName,
+                          restaurant.location,
+                        ),
                 ),
               ),
               icon: const Icon(Icons.near_me_outlined),
@@ -294,8 +327,8 @@ class ConfirmationScreen extends StatelessWidget {
               ),
             ),
           if (!afterLunch && restaurant != null) ...[
-            if (plan.isLive) const SizedBox(height: 8),
-            if (plan.isLive)
+            if (!plan.isStudy) const SizedBox(height: 8),
+            if (!plan.isStudy)
               OutlinedButton(
                 onPressed: onAfterLunch,
                 child: const Text('Continue after lunch'),
@@ -335,7 +368,7 @@ class ConfirmationScreen extends StatelessWidget {
                 if (selected != null && context.mounted) onReport(selected);
               },
               child: Text(
-                plan.isLive ? 'Replan a disruption' : 'Simulate a disruption',
+                plan.isStudy ? 'Simulate a disruption' : 'Replan a disruption',
               ),
             ),
           ],

@@ -1,5 +1,7 @@
 enum LegKind { walk, bus, transit }
 
+enum TripSource { study, seattle, google }
+
 class GeoPoint {
   const GeoPoint(this.latitude, this.longitude);
 
@@ -13,12 +15,16 @@ class TripRequest {
     required this.destination,
     required this.departure,
     required this.deadline,
+    this.originId,
+    this.destinationId,
   });
 
   final String origin;
   final String destination;
   final DateTime departure;
   final DateTime deadline;
+  final String? originId;
+  final String? destinationId;
 }
 
 class MealFilters {
@@ -56,6 +62,9 @@ class Restaurant {
     this.address,
     this.photoCredit,
     this.photoCreditUrl,
+    this.googleMapsUrl,
+    this.location,
+    this.attributions = const {},
   });
 
   final String name;
@@ -71,6 +80,9 @@ class Restaurant {
   final String? address;
   final String? photoCredit;
   final String? photoCreditUrl;
+  final String? googleMapsUrl;
+  final GeoPoint? location;
+  final Map<String, String?> attributions;
 
   String get routingName => address == null ? name : '$name, $address';
 }
@@ -122,6 +134,9 @@ class TripPlan {
     this.journeyFare,
     this.mealStopAfterLeg,
     this.mealArrival,
+    this.isScheduled = false,
+    this.originPoint,
+    this.destinationPoint,
   });
 
   final String id;
@@ -138,6 +153,16 @@ class TripPlan {
   final String? journeyFare;
   final int? mealStopAfterLeg;
   final DateTime? mealArrival;
+  final bool isScheduled;
+  final GeoPoint? originPoint;
+  final GeoPoint? destinationPoint;
+
+  TripSource get source => isScheduled
+      ? TripSource.seattle
+      : isLive
+      ? TripSource.google
+      : TripSource.study;
+  bool get isStudy => source == TripSource.study;
 
   int get walkMinutes => legs.fold(
     0,

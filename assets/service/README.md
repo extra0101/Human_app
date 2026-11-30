@@ -1,0 +1,13 @@
+# Seattle planning data
+
+`seattle.json.gz` indexes published General Transit Feed Specification schedules for Seattle and nearby parts of King County. It covers stops within the bounds 47.40°–47.78° north and 122.46°–122.12° west. The application reads calendar exceptions and the advertised service end date. Calls requiring a pickup or drop-off arrangement are excluded for that action.
+
+Transit scheduling, geographic, and real-time data provided by permission of King County. Read the [King County Transit Data Terms of Use](https://kingcounty.gov/en/dept/metro/rider-tools/mobile-and-web-apps) and [Sound Transit Transit Data Terms of Use](https://www.soundtransit.org/help-contacts/business-information/open-transit-data-otd/transit-data-terms-use). The bundled timetable contains scheduled service. Live delays and cancellations are available from the individual agencies.
+
+`seattle_places.json.gz` contains named restaurants, cafés and fast-food venues from OpenStreetMap. The data includes diet, opening-hours, address and website tags when contributors supplied them. Confirm hours, menu and prices with the venue. © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). This venue database is available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+## Refresh the assets
+
+From the repository root, run `python tools/refresh_seattle.py --transit-only` to refresh the timetable. It downloads the current official Metro and Sound Transit ZIPs. `--gtfs-file` and `--sound-file` accept local copies of those feeds.
+
+For the venue asset, download the [Geofabrik Washington PBF extract](https://download.geofabrik.de/north-america/us/washington.html), install pyosmium with `python -m pip install osmium`, then run `python tools/refresh_seattle.py --places-only --osm-pbf path/to/washington-latest.osm.pbf`. The script can also read a saved Overpass response with `--osm-file` or query a configurable Overpass endpoint at build time. The app reads both assets locally.

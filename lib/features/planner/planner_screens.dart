@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
 import 'route_map.dart';
 
@@ -55,10 +56,12 @@ class ShortlistScreen extends StatelessWidget {
             selected: selected,
             onSelect: onSelect,
           ),
-          if (selected.isLive) ...[
+          if (!selected.isStudy) ...[
             const SizedBox(height: 10),
-            _LegDetails(plan: selected),
-            const _LiveSource(),
+            if (selected.restaurant?.menuVerified == false)
+              const Text('Confirm menu, price and hours before choosing.'),
+            TripLegDetails(plan: selected),
+            TripAttribution(source: selected.source),
           ],
           const SizedBox(height: 10),
           _Criteria(filters: filters, onEdit: onEditFilters),
@@ -118,7 +121,7 @@ class TripPreviewScreen extends StatelessWidget {
         _routeMap(plan, overview: false),
         const SizedBox(height: 10),
         _TripSummary(plan: plan),
-        if (plan.isLive) const _LiveSource(),
+        if (!plan.isStudy) TripAttribution(source: plan.source),
         if (plan.note case final note?)
           Padding(
             padding: const EdgeInsets.fromLTRB(2, 14, 2, 0),
@@ -128,7 +131,10 @@ class TripPreviewScreen extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 10),
-        _LegDetails(plan: plan, expanded: plan.isLive || plan.id != 'xian'),
+        TripLegDetails(
+          plan: plan,
+          expanded: !plan.isStudy || plan.id != 'xian',
+        ),
       ],
     ),
     bottomNavigationBar: _ActionBar(
@@ -577,8 +583,8 @@ const _summaryText = TextStyle(
   fontWeight: FontWeight.w800,
 );
 
-class _LegDetails extends StatelessWidget {
-  const _LegDetails({required this.plan, this.expanded = false});
+class TripLegDetails extends StatelessWidget {
+  const TripLegDetails({super.key, required this.plan, this.expanded = false});
 
   final TripPlan plan;
   final bool expanded;
@@ -721,7 +727,7 @@ PlannerRouteMap _routeMap(
   destination: plan.destination,
   mealMinutes: plan.mealMinutes,
   mealAfterSegment: _mealAfter(plan),
-  reference: !plan.isLive,
+  reference: plan.isStudy,
   selectedNumber: selectedNumber,
   alternativeNumber: alternativeNumber,
   onSelectMeal: onSelectMeal,
@@ -732,15 +738,21 @@ int _mealAfter(TripPlan plan) {
   return -1;
 }
 
-class _LiveSource extends StatelessWidget {
-  const _LiveSource();
+class TripAttribution extends StatelessWidget {
+  const TripAttribution({super.key, required this.source});
+
+  final TripSource source;
 
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.only(top: 8),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
     child: Text(
-      'Google Maps',
-      style: TextStyle(
+      switch (source) {
+        TripSource.google => 'Google Maps',
+        TripSource.seattle => '$metroNotice\n$osmNotice',
+        TripSource.study => '',
+      },
+      style: const TextStyle(
         fontSize: 15,
         fontWeight: FontWeight.w700,
         color: plannerMuted,

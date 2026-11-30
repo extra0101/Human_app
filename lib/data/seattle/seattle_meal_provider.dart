@@ -1,0 +1,388 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+
+import '../../domain/trip.dart';
+import 'scheduled_network.dart';
+
+const metroNotice =
+    'Transit scheduling, geographic, and real-time data provided by permission of King County';
+const osmNotice = '© OpenStreetMap contributors';
+
+DateTime inSeattleTime(DateTime value) =>
+    SeattleScheduledNetwork.pacificTime(value);
+
+DateTime seattleWallTime(int year, int month, int day, int hour, int minute) =>
+    SeattleScheduledNetwork.pacificDateTime(year, month, day, hour, minute);
+
+class SeattlePlanningException implements Exception {
+  const SeattlePlanningException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class SeattleMealProvider implements RouteProvider {
+  SeattleMealProvider._();
+  static final shared = SeattleMealProvider._();
+  Future<SendPort>? _worker;
+
+  Future<SendPort> _startWorker() async {
+    final schedule = await rootBundle.load('assets/service/seattle.json.gz');
+    final restaurants = await rootBundle.load(
+      'assets/service/seattle_places.json.gz',
+    );
+    final handshake = ReceivePort();
+    try {
+      await Isolate.spawn(_startSeattlePlanner, (
+        handshake.sendPort,
+        _transferAsset(schedule),
+        _transferAsset(restaurants),
+      ));
+      final reply = await handshake.first.timeout(const Duration(seconds: 30));
+      if (reply is SendPort) return reply;
+      throw SeattlePlanningException(reply as String);
+    } finally {
+      handshake.close();
+    }
+  }
+
+  static TransferableTypedData _transferAsset(ByteData asset) =>
+      TransferableTypedData.fromList([
+        asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes),
+      ]);
+
+  Future<T> _send<T>(Object command) async {
+    late final SendPort worker;
+    try {
+      worker = await (_worker ??= _startWorker());
+    } on Exception {
+      _worker = null;
+      rethrow;
+    }
+    final response = ReceivePort();
+    try {
+      worker.send((response.sendPort, command));
+      final reply = await response.first.timeout(
+        const Duration(seconds: 30),
+        onTimeout: () => const SeattlePlanningException(
+          'Trip planning timed out. Try again.',
+        ),
+      );
+      if (reply is Exception) throw reply;
+      return reply as T;
+    } finally {
+      response.close();
+    }
+  }
+
+  Future<List<SeattleStop>> stopSuggestions(String query) => _send(query);
+
+  @override
+  Future<TripPlan?> normal(TripRequest request) => _send(request);
+
+  @override
+  Future<List<TripPlan>> search(TripRequest request, MealFilters filters) =>
+      replan(request, filters);
+
+  Future<List<TripPlan>> replan(
+    TripRequest request,
+    MealFilters filters, {
+    Iterable<String> excludedPlanIds = const [],
+  }) => _send((request, filters, excludedPlanIds.toSet()));
+}
+
+void _startSeattlePlanner(
+  (SendPort, TransferableTypedData, TransferableTypedData) init,
+) {
+  try {
+    Map<String, dynamic> decode(TransferableTypedData data) =>
+        jsonDecode(utf8.decode(gzip.decode(data.materialize().asUint8List())))
+            as Map<String, dynamic>;
+    final network = decode(init.$2);
+    final restaurants = decode(init.$3);
+    final planner = _SeattlePlanner(
+      SeattleScheduledNetwork.fromJson(
+        network['network'] as Map<String, dynamic>,
+      ),
+      (restaurants['places'] as List<dynamic>)
+          .cast<List<dynamic>>()
+          .map(_Venue.fromJson)
+          .toList(growable: false),
+    );
+    final queue = ReceivePort();
+    init.$1.send(queue.sendPort);
+    queue.listen((message) {
+      final (reply, command) = message as (SendPort, Object);
+      try {
+        reply.send(switch (command) {
+          String query => planner.network.findStops(query, limit: 8),
+          TripRequest request => planner.normal(request),
+          (TripRequest request, MealFilters filters, Set<String> excluded) =>
+            planner.meals(request, filters, excluded),
+          _ => throw ArgumentError('Unsupported planning request'),
+        });
+      } on SeattlePlanningException catch (error) {
+        reply.send(error);
+      } catch (_) {
+        reply.send(
+          const SeattlePlanningException(
+            'Seattle transit data could not be read.',
+          ),
+        );
+      }
+    });
+  } catch (_) {
+    init.$1.send('Seattle transit or restaurant data could not be opened.');
+  }
+}
+
+class _Venue {
+  const _Venue({
+    required this.id,
+    required this.name,
+    required this.location,
+    required this.cuisine,
+    required this.vegetarian,
+    required this.site,
+    required this.address,
+    required this.vegan,
+  });
+
+  factory _Venue.fromJson(List<dynamic> row) => _Venue(
+    id: row[0] as String,
+    name: row[1] as String,
+    location: GeoPoint((row[2] as num).toDouble(), (row[3] as num).toDouble()),
+    cuisine: row[5] as String?,
+    vegetarian: row[6] as String?,
+    site: row[7] as String?,
+    address: row[8] as String?,
+    vegan: row[9] as String?,
+  );
+
+  final String id;
+  final String name;
+  final GeoPoint location;
+  final String? cuisine;
+  final String? vegetarian;
+  final String? site;
+  final String? address;
+  final String? vegan;
+
+  bool get markedVegetarian =>
+      const ['yes', 'only'].contains(vegetarian) ||
+      const ['yes', 'only'].contains(vegan) ||
+      (cuisine ?? '')
+          .split(';')
+          .any((tag) => tag == 'vegetarian' || tag == 'vegan');
+
+  Restaurant get restaurant => Restaurant(
+    name: name,
+    dish: markedVegetarian ? 'Vegetarian options listed' : 'Check the menu',
+    description: [
+      ?address,
+      'Check today’s hours with the restaurant.',
+    ].join(' · '),
+    price: null,
+    rating: null,
+    evidence: markedVegetarian
+        ? 'OpenStreetMap lists vegetarian or vegan options. Confirm the dish, meal price and opening hours.'
+        : 'Confirm dietary options, meal price, ratings and opening hours before choosing this stop.',
+    address: address,
+    menuUrl: site,
+    location: location,
+  );
+}
+
+class _SeattlePlanner {
+  const _SeattlePlanner(this.network, this.venues);
+
+  final SeattleScheduledNetwork network;
+  final List<_Venue> venues;
+
+  (SeattleStop, SeattleStop) _endpoints(TripRequest request) {
+    if (!network.covers(request.departure)) {
+      throw const SeattlePlanningException(
+        'There is no bundled service timetable for that date. Choose another date or check Google Maps.',
+      );
+    }
+    SeattleStop resolve(String name, String? id) {
+      final stop = id == null
+          ? network.findStops(name, limit: 1).firstOrNull
+          : network.findStopById(id);
+      if (stop == null) {
+        throw const SeattlePlanningException(
+          'Choose a Seattle-area transit stop for both ends of the trip.',
+        );
+      }
+      return stop;
+    }
+
+    return (
+      resolve(request.origin, request.originId),
+      resolve(request.destination, request.destinationId),
+    );
+  }
+
+  TripPlan? normal(TripRequest request) {
+    final (origin, destination) = _endpoints(request);
+    final journey = network.route(
+      origin.location,
+      destination.location,
+      departure: request.departure,
+      deadline: request.deadline,
+      maxWalk: 45,
+    );
+    if (journey == null) return null;
+    return _plan(request, origin, destination, journey.legs, journey.arrival);
+  }
+
+  List<TripPlan> meals(
+    TripRequest request,
+    MealFilters filters,
+    Set<String> excluded,
+  ) {
+    final (origin, destination) = _endpoints(request);
+    final direct = network.route(
+      origin.location,
+      destination.location,
+      departure: request.departure,
+      deadline: request.deadline,
+      maxWalk: 45,
+    );
+    if (direct == null) return [];
+
+    final corridor = [
+      origin.location,
+      for (final leg in direct.legs) ...leg.path,
+      destination.location,
+    ];
+    final offers =
+        [
+          for (final venue in venues)
+            if (!excluded.contains(venue.id) &&
+                (filters.diet != 'Vegetarian' || venue.vegetarian != 'no'))
+              (venue: venue, km: _corridorDistance(venue.location, corridor)),
+        ].where((candidate) => candidate.km < .9).toList()..sort((a, b) {
+          final aScore =
+              a.km +
+              (filters.diet == 'Vegetarian' && !a.venue.markedVegetarian
+                  ? .35
+                  : 0);
+          final bScore =
+              b.km +
+              (filters.diet == 'Vegetarian' && !b.venue.markedVegetarian
+                  ? .35
+                  : 0);
+          return aScore.compareTo(bScore);
+        });
+
+    final plans = <TripPlan>[];
+    final mealDuration = Duration(minutes: filters.mealMinutes);
+    final beforeMealDeadline = request.deadline.subtract(mealDuration);
+    for (final offer in offers.take(14)) {
+      final venue = offer.venue;
+      final before = network.route(
+        origin.location,
+        venue.location,
+        departure: request.departure,
+        deadline: beforeMealDeadline,
+        maxWalk: filters.maxWalk,
+      );
+      if (before == null) continue;
+      final used = _walkMinutes(before.legs);
+      final after = network.route(
+        venue.location,
+        destination.location,
+        departure: before.arrival.add(mealDuration),
+        deadline: request.deadline,
+        maxWalk: filters.maxWalk - used,
+      );
+      if (after == null || used + _walkMinutes(after.legs) > filters.maxWalk) {
+        continue;
+      }
+      final added = math.max(
+        0,
+        after.arrival.difference(direct.arrival).inMinutes -
+            filters.mealMinutes,
+      );
+      if (added > filters.maxAdded) continue;
+      plans.add(
+        _plan(
+          request,
+          origin,
+          destination,
+          [...before.legs, ...after.legs],
+          after.arrival,
+          venue: venue,
+          beforeMealLegs: before.legs.length,
+          mealArrival: before.arrival,
+          mealMinutes: filters.mealMinutes,
+          added: added,
+        ),
+      );
+      if (plans.length >= 6) break;
+    }
+    return plans..sort((a, b) => a.addedMinutes.compareTo(b.addedMinutes));
+  }
+
+  TripPlan _plan(
+    TripRequest request,
+    SeattleStop origin,
+    SeattleStop destination,
+    List<TripLeg> legs,
+    DateTime arrival, {
+    _Venue? venue,
+    int mealMinutes = 0,
+    int? beforeMealLegs,
+    DateTime? mealArrival,
+    int added = 0,
+  }) => TripPlan(
+    id: venue?.id ?? 'normal',
+    restaurant: venue?.restaurant,
+    legs: legs,
+    arrival: inSeattleTime(arrival),
+    addedMinutes: added,
+    deadline: inSeattleTime(request.deadline),
+    origin: origin.name,
+    destination: destination.name,
+    originPoint: origin.location,
+    destinationPoint: destination.location,
+    isScheduled: true,
+    mealMinutes: mealMinutes,
+    mealStopAfterLeg: beforeMealLegs,
+    mealArrival: mealArrival == null ? null : inSeattleTime(mealArrival),
+    note: 'Scheduled transit · Walking times are estimates.',
+  );
+
+  static int _walkMinutes(List<TripLeg> legs) => legs
+      .where((leg) => leg.kind == LegKind.walk)
+      .fold(0, (sum, leg) => sum + leg.minutes);
+
+  static double _corridorDistance(GeoPoint point, List<GeoPoint> corridor) {
+    final longitudeScale = math.cos(point.latitude * math.pi / 180) * 111.1;
+    (double, double) relative(GeoPoint p) => (
+      (p.longitude - point.longitude) * longitudeScale,
+      (p.latitude - point.latitude) * 111.1,
+    );
+    var best = double.infinity;
+    var previous = relative(corridor.first);
+    for (final location in corridor.skip(1)) {
+      final current = relative(location);
+      final dx = current.$1 - previous.$1;
+      final dy = current.$2 - previous.$2;
+      final length = dx * dx + dy * dy;
+      final progress = length == 0
+          ? 0.0
+          : (-(previous.$1 * dx + previous.$2 * dy) / length).clamp(0.0, 1.0);
+      final x = previous.$1 + dx * progress;
+      final y = previous.$2 + dy * progress;
+      best = math.min(best, x * x + y * y);
+      previous = current;
+    }
+    return math.sqrt(best);
+  }
+}

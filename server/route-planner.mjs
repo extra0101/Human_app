@@ -323,6 +323,18 @@ function secureWebsite(value) {
   }
 }
 
+function googleMapsPlaceUrl(place) {
+  const listing = secureWebsite(place.googleMapsUri);
+  if (listing?.startsWith('https://')) return listing;
+
+  // A Place ID identifies the exact venue when the listing URI is absent.
+  const url = new URL('https://www.google.com/maps/search/');
+  url.searchParams.set('api', '1');
+  url.searchParams.set('query', place.formattedAddress || place.displayName.text);
+  url.searchParams.set('query_place_id', place.id);
+  return url.toString();
+}
+
 function priceRangeText(place) {
   const lower = usd(place.priceRange?.startPrice);
   const upper = usd(place.priceRange?.endPrice);
@@ -426,7 +438,9 @@ export class GoogleTripPlanner {
     const evidence = isVegetarian && restaurant.servesVegetarianFood === true
       ? 'Google Maps lists vegetarian food. Ask the restaurant which dish meets your needs.'
       : 'Ask the restaurant about the menu and preparation.';
-    const attributions = (restaurant.attributions ?? []).map(({ provider }) => provider).filter(Boolean);
+    const attributions = (restaurant.attributions ?? [])
+      .filter(({ provider }) => typeof provider === 'string' && provider.trim())
+      .map(({ provider, providerUri }) => ({ provider: provider.trim(), url: secureWebsite(providerUri) }));
     const meal = {
       id: restaurant.id,
       name: restaurant.displayName.text,
@@ -434,12 +448,14 @@ export class GoogleTripPlanner {
       description: [
         priceRangeText(restaurant) ?? 'Check meal price',
         open === true ? 'Listed open for the meal window' : 'Check opening hours',
-        ...attributions,
+        ...attributions.map(({ provider }) => provider),
       ].join(' · '),
       evidence,
       price: null,
       rating: restaurant.rating ?? null,
-      menuUrl: secureWebsite(restaurant.websiteUri) ?? secureWebsite(restaurant.googleMapsUri),
+      menuUrl: secureWebsite(restaurant.websiteUri),
+      googleMapsUrl: googleMapsPlaceUrl(restaurant),
+      attributions,
       address: restaurant.formattedAddress,
     };
     const fare = [

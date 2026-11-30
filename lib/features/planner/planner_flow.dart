@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 import '../../data/demo_route_provider.dart';
 import '../../data/live/live_route_provider.dart';
+import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
 import '../study/study_screen.dart';
 import 'planner_forms.dart';
@@ -12,9 +13,16 @@ import 'trip_details.dart';
 enum _Stage { home, shortlist, menu, compare, preview, confirmation }
 
 class PlannerFlow extends StatefulWidget {
-  const PlannerFlow({super.key, this.trial});
+  const PlannerFlow({
+    super.key,
+    this.trial,
+    this.initialRequest,
+    this.initialProvider,
+  });
 
   final StudyTrial? trial;
+  final TripRequest? initialRequest;
+  final RouteProvider? initialProvider;
 
   @override
   State<PlannerFlow> createState() => _PlannerFlowState();
@@ -28,7 +36,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
     caseLabel: widget.trial?.caseLabel ?? 'A',
   );
   MealFilters filters = const MealFilters();
-  TripRequest request = demoTrip;
+  late TripRequest request = widget.initialRequest ?? demoTrip;
   TripPlan? normal;
   TripPlan? selected;
   TripPlan? started;
@@ -38,7 +46,19 @@ class _PlannerFlowState extends State<PlannerFlow> {
   String? missedId;
   String? problem;
   bool afterLunch = false;
-  bool isLive = false;
+  final closedStops = <String>{};
+  bool get isReal => widget.initialProvider != null;
+  SeattleMealProvider? get seattle => switch (widget.initialProvider) {
+    final SeattleMealProvider provider => provider,
+    _ => null,
+  };
+  TripSource get source => switch (widget.initialProvider) {
+    SeattleMealProvider() => TripSource.seattle,
+    LiveRouteProvider() => TripSource.google,
+    _ => TripSource.study,
+  };
+  bool loadingNormal = true;
+  String? normalProblem;
   bool loading = false;
   int requestVersion = 0;
 
@@ -70,7 +90,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
     widget.trial?.recordBacktrack();
     switch (stage) {
       case _Stage.home:
-        if (inStudy) Navigator.of(context).pop();
+        Navigator.of(context).maybePop();
       case _Stage.shortlist:
         _show(shortlistParent);
       case _Stage.menu:
@@ -88,25 +108,26 @@ class _PlannerFlowState extends State<PlannerFlow> {
   }
 
   Future<void> _loadNormal() async {
-    final version = requestVersion;
+    final activeRequest = request;
     try {
-      final route = await (isLive ? LiveRouteProvider() : demo).normal(request);
-      if (mounted && version == requestVersion) {
+      final route = await (widget.initialProvider ?? demo).normal(
+        activeRequest,
+      );
+      if (mounted && identical(activeRequest, request)) {
         setState(() {
           normal = route;
-          if (isLive) {
-            problem = route == null
-                ? 'No transit route found for this trip.'
-                : null;
-          }
+          loadingNormal = false;
+          normalProblem = route == null
+              ? 'No route fits this arrival time.'
+              : null;
         });
       }
-    } on Exception {
-      if (mounted && version == requestVersion) {
-        setState(
-          () => problem =
-              'Live transit is unavailable. Try again or use the study scenario.',
-        );
+    } on Exception catch (error) {
+      if (mounted && identical(activeRequest, request)) {
+        setState(() {
+          loadingNormal = false;
+          normalProblem = _problem(error);
+        });
       }
     }
   }
@@ -129,25 +150,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
       problem = null;
     });
     try {
-      final matches = isLive
-          ? await LiveRouteProvider().replan(
-              request,
-              filters,
-              excludedPlanIds: [?closedId],
-            )
-          : standard
-          ? demo.allPlans(
-              request,
-              filters,
-              closedId: closedId,
-              missedId: missedId,
-            )
-          : demo.eligiblePlans(
-              request,
-              filters,
-              closedId: closedId,
-              missedId: missedId,
-            );
+      final matches = await _search();
       if (!mounted || version != requestVersion) return;
       setState(() {
         plans = matches;
@@ -157,14 +160,13 @@ class _PlannerFlowState extends State<PlannerFlow> {
             matches.firstOrNull;
         loading = false;
       });
-    } on Exception {
+    } on Exception catch (error) {
       if (!mounted || version != requestVersion) return;
       setState(() {
         plans = const [];
         selected = null;
         loading = false;
-        problem =
-            'Live routes could not load. Check your connection and try again.';
+        problem = _problem(error);
       });
     }
   }
@@ -176,64 +178,53 @@ class _PlannerFlowState extends State<PlannerFlow> {
     if (stage != _Stage.home) await _refresh();
   }
 
-  Future<void> _openLiveTrip() async {
-    if (!LiveRouteProvider.isConfigured) {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Connect live trip data'),
-          content: const Text(
-            'This build contains the study scenario. Use a configured Human_app server to plan a live trip.',
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-    final now = DateTime.now().add(const Duration(minutes: 5));
-    final liveRequest = isLive
-        ? request
-        : TripRequest(
-            origin: 'Seattle-Tacoma International Airport',
-            destination: 'Shoreline, WA',
-            departure: now,
-            deadline: now.add(const Duration(hours: 3)),
-          );
-    final next = await editLiveTrip(context, liveRequest);
+  Future<void> _editTrip() async {
+    final next = await editLiveTrip(context, request, seattle: seattle);
     if (next == null || !mounted) return;
     ++requestVersion;
     setState(() {
       request = next;
-      isLive = true;
-      problem = null;
+      normalProblem = null;
+      loadingNormal = true;
       normal = null;
       selected = null;
-      closedId = null;
-      missedId = null;
+      closedStops.clear();
       disruption = DemoDisruption.none;
     });
     await _loadNormal();
   }
 
-  void _useStudyScenario() {
-    ++requestVersion;
-    setState(() {
-      request = demoTrip;
-      isLive = false;
-      problem = null;
-      normal = null;
-      selected = null;
-      closedId = null;
-      missedId = null;
-      disruption = DemoDisruption.none;
-    });
-    _loadNormal();
-  }
+  Future<List<TripPlan>> _search() async => switch (widget.initialProvider) {
+    final SeattleMealProvider provider => provider.replan(
+      request,
+      filters,
+      excludedPlanIds: closedStops,
+    ),
+    final LiveRouteProvider provider => provider.replan(
+      request,
+      filters,
+      excludedPlanIds: closedStops,
+    ),
+    final RouteProvider provider => provider.search(request, filters),
+    null when standard => demo.allPlans(
+      request,
+      filters,
+      closedId: closedId,
+      missedId: missedId,
+    ),
+    null => demo.eligiblePlans(
+      request,
+      filters,
+      closedId: closedId,
+      missedId: missedId,
+    ),
+  };
+
+  String _problem(Exception error) => switch (error) {
+    SeattlePlanningException(:final message) ||
+    LiveRouteException(:final message) => message,
+    _ => 'Could not find a route. Try again or check Google Maps.',
+  };
 
   void _menu() {
     menuParent = stage;
@@ -244,7 +235,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
     final plan = selected;
     if (plan == null) return;
     if (!standard && !plan.fitsDeadline) return;
-    if (plan.isLive && !plan.restaurant!.menuVerified) {
+    if (!plan.isStudy && !plan.restaurant!.menuVerified) {
       final verified = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -293,14 +284,13 @@ class _PlannerFlowState extends State<PlannerFlow> {
   Future<void> _report(bool closure) async {
     final plan = started;
     if (plan == null) return;
-    if (isLive) {
-      final now = DateTime.now().add(const Duration(minutes: 2));
+    if (isReal) {
+      final start = DateTime.now().add(const Duration(minutes: 2));
+      final now = seattle == null ? start : inSeattleTime(start);
       if (!request.deadline.isAfter(now)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'Choose a new arrival limit from the live trip screen.',
-            ),
+            content: Text('Edit the trip to choose a later arrival limit.'),
           ),
         );
         return;
@@ -312,11 +302,17 @@ class _PlannerFlowState extends State<PlannerFlow> {
           destination: request.destination,
           departure: now,
           deadline: request.deadline,
+          originId: request.originId,
+          destinationId: request.destinationId,
         ),
+        seattle: seattle,
       );
       if (next == null || !mounted) return;
       request = next;
       normal = null;
+      loadingNormal = true;
+      normalProblem = null;
+      _loadNormal();
     }
     setState(() {
       shortlistParent = _Stage.confirmation;
@@ -325,6 +321,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
           : DemoDisruption.missedConnection;
       if (closure) {
         closedId = plan.id;
+        closedStops.add(plan.id);
       } else {
         missedId = plan.id;
       }
@@ -332,21 +329,11 @@ class _PlannerFlowState extends State<PlannerFlow> {
     await _refresh();
   }
 
-  Future<void> _openStudy() => Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (context) => StudyScreen(
-        openTrial: (trial) => Navigator.of(context).push<void>(
-          MaterialPageRoute(builder: (context) => PlannerFlow(trial: trial)),
-        ),
-      ),
-    ),
-  );
-
   Widget _home() => _InfoPage(
     title: 'Normal route',
-    onBack: inStudy ? _back : null,
+    onBack: _back,
     children: [
-      _ModeLine(isLive: isLive),
+      _ModeLine(source: source),
       const SizedBox(height: 14),
       Text(request.origin, style: Theme.of(context).textTheme.headlineMedium),
       const Padding(
@@ -375,17 +362,30 @@ class _PlannerFlowState extends State<PlannerFlow> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             Text('Arrive by ${tripTime(request.deadline)}'),
-            if (problem != null) Text(problem!),
+            if (loadingNormal) const LinearProgressIndicator(),
+            if (normalProblem != null) Text(normalProblem!),
           ],
         ),
       ),
       const SizedBox(height: 18),
       FilledButton.icon(
-        onPressed: _openWorkflow,
+        onPressed: loadingNormal ? null : _openWorkflow,
         icon: Icon(standard ? Icons.search : Icons.restaurant_outlined),
-        label: Text(standard ? 'Restaurant search' : 'Eat Mode'),
+        label: Text(
+          standard
+              ? 'Restaurant search'
+              : isReal
+              ? 'Find meal stops'
+              : 'Eat Mode',
+        ),
       ),
       const SizedBox(height: 8),
+      if (isReal)
+        TextButton.icon(
+          onPressed: _editFilters,
+          icon: const Icon(Icons.tune),
+          label: const Text('Meal filters'),
+        ),
       if (normal != null)
         OutlinedButton(
           onPressed: () {
@@ -399,19 +399,23 @@ class _PlannerFlowState extends State<PlannerFlow> {
           },
           child: const Text('View Normal route'),
         ),
-      if (!inStudy) ...[
+      if (isReal) ...[
         const SizedBox(height: 12),
-        TextButton.icon(
-          onPressed: _openLiveTrip,
-          icon: const Icon(Icons.edit_location_alt_outlined),
-          label: Text(isLive ? 'Edit live trip' : 'Plan a live trip'),
-        ),
-        if (isLive)
-          TextButton(
-            onPressed: _useStudyScenario,
-            child: const Text('Open study scenario'),
+        if (normalProblem != null)
+          OutlinedButton.icon(
+            onPressed: () => openExternal(
+              context,
+              transitDirections(request.origin, request.destination),
+            ),
+            icon: const Icon(Icons.map_outlined),
+            label: const Text('Check the route in Google Maps'),
           ),
-        TextButton(onPressed: _openStudy, child: const Text('Research tools')),
+        TextButton.icon(
+          onPressed: _editTrip,
+          icon: const Icon(Icons.edit_location_alt_outlined),
+          label: const Text('Edit trip'),
+        ),
+        if (source == TripSource.seattle) const Text(metroNotice),
       ],
     ],
   );
@@ -422,7 +426,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
         title: standard ? 'Restaurant search' : 'Eat Mode',
         onBack: _back,
         children: [
-          _ModeLine(isLive: isLive),
+          _ModeLine(source: source),
           const SizedBox(height: 16),
           if (loading) ...[
             const LinearProgressIndicator(),
@@ -457,7 +461,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
         title: 'Restaurant search',
         onBack: _back,
         children: [
-          _ModeLine(isLive: isLive),
+          _ModeLine(source: source),
           const SizedBox(height: 14),
           for (final plan in plans)
             Card(
@@ -515,7 +519,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
         title: 'Trip alert',
         onBack: _back,
         children: [
-          _ModeLine(isLive: isLive),
+          _ModeLine(source: source),
           const SizedBox(height: 16),
           Text(
             closure ? 'Restaurant closed' : 'Missed connection',
@@ -594,15 +598,16 @@ class _PlannerFlowState extends State<PlannerFlow> {
 }
 
 class _ModeLine extends StatelessWidget {
-  const _ModeLine({required this.isLive});
+  const _ModeLine({required this.source});
 
-  final bool isLive;
+  final TripSource source;
 
   @override
-  Widget build(BuildContext context) => Text(
-    isLive ? 'Live transit · Google Maps' : 'Study scenario · Simulated trip',
-    style: Theme.of(context).textTheme.titleMedium?.copyWith(color: teal),
-  );
+  Widget build(BuildContext context) => Text(switch (source) {
+    TripSource.seattle => 'Seattle schedules · Pacific Time',
+    TripSource.google => 'Transit estimates · Google Maps',
+    TripSource.study => 'Study scenario · Simulated trip',
+  }, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: teal));
 }
 
 class _InfoPage extends StatelessWidget {
@@ -650,7 +655,7 @@ class _StandardDirections extends StatelessWidget {
     title: 'Transit directions',
     onBack: onBack,
     children: [
-      const _ModeLine(isLive: false),
+      const _ModeLine(source: TripSource.study),
       const SizedBox(height: 14),
       Text(
         plan.restaurant!.name,

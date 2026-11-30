@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app/theme.dart';
-import 'features/planner/planner_flow.dart';
+import 'features/planner/trip_home.dart';
 
 void main() => runApp(const HumanApp());
 
@@ -13,6 +13,6 @@ class HumanApp extends StatelessWidget {
     title: 'Eat Mode',
     debugShowCheckedModeBanner: false,
     theme: eatModeTheme(),
-    home: const PlannerFlow(),
+    home: const TripHome(),
   );
 }
