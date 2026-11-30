@@ -58,4 +58,4 @@ flutter test
 node --test server/route-planner.test.mjs
 ```
 
-The India Taste image is cropped from [Chole bhature](https://commons.wikimedia.org/wiki/File:Chole_bhature.jpg) by Dheerajk88 under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The Taste of Xi’an photo comes from the project’s Part 3 prototype.
+The India Taste image uses [Chole Bhature from Nagpur](https://commons.wikimedia.org/wiki/File:Chole_Bhature_from_Nagpur.JPG) by Dheerajk88 under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The Taste of Xi’an photo comes from the project’s Part 3 prototype.

@@ -25,7 +25,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Trip started'), findsOneWidget);
     expect(find.text('After lunch · Bus 72 at 12:35 PM'), findsOneWidget);
-    await tester.ensureVisible(find.text('Simulate a disruption'));
+    await tester.scrollUntilVisible(find.text('Simulate a disruption'), 250);
     await tester.tap(find.text('Simulate a disruption'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Restaurant closed'));
