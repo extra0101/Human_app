@@ -72,6 +72,19 @@ void main() {
       );
       expect(alternate, isNotEmpty);
       expect(alternate.map((plan) => plan.id), isNot(contains(plans.first.id)));
+      final vegan = await provider.search(
+        request,
+        const MealFilters(diet: 'Vegan', maxWalk: 35, maxAdded: 50),
+      );
+      expect(vegan, isNotEmpty);
+      expect(
+        vegan.map((plan) => plan.restaurant!.dish),
+        everyElement('Vegan options listed'),
+      );
+      expect(
+        vegan.map((plan) => plan.restaurant!.menuVerified),
+        everyElement(isFalse),
+      );
 
       final address = (await provider.locationSuggestions(
         '1000 4th Ave, Seattle',

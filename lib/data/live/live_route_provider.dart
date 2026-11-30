@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../domain/trip.dart';
+import '../seattle/dish_photos.dart';
 
 class LiveRouteException implements Exception {
   const LiveRouteException(this.message);
@@ -169,25 +170,33 @@ class LiveRouteProvider implements RouteProvider {
     journeyFare: data['journeyFare'] as String?,
   );
 
-  static Restaurant _parseRestaurant(Map<String, dynamic> data) => Restaurant(
-    name: data['name'] as String,
-    dish: data['dish'] as String,
-    description: data['description'] as String,
-    price: data['price'] as int?,
-    rating: (data['rating'] as num?)?.toDouble(),
-    evidence: data['evidence'] as String? ?? '',
-    menuUrl: data['menuUrl'] as String?,
-    address: data['address'] as String?,
-    googleMapsUrl: data['googleMapsUrl'] as String?,
-    googlePlaceId: data['googlePlaceId'] as String?,
-    attributions: {
-      for (final item
-          in (data['attributions'] as List<dynamic>? ?? const [])
-              .whereType<Map<String, dynamic>>())
-        if (item['provider'] case final String name)
-          name: item['url'] as String?,
-    },
-  );
+  static Restaurant _parseRestaurant(Map<String, dynamic> data) {
+    final photo = categoryDishPhoto(data['amenity'] as String? ?? 'restaurant');
+    return Restaurant(
+      name: data['name'] as String,
+      dish: data['dish'] as String,
+      description: data['description'] as String,
+      price: data['price'] as int?,
+      rating: (data['rating'] as num?)?.toDouble(),
+      evidence: data['evidence'] as String? ?? '',
+      photoAsset: photo.asset,
+      photoExample: photo.example,
+      photoCategoryDefault: photo.categoryDefault,
+      photoCredit: photo.credit,
+      photoCreditUrl: photo.source,
+      menuUrl: data['menuUrl'] as String?,
+      address: data['address'] as String?,
+      googleMapsUrl: data['googleMapsUrl'] as String?,
+      googlePlaceId: data['googlePlaceId'] as String?,
+      attributions: {
+        for (final item
+            in (data['attributions'] as List<dynamic>? ?? const [])
+                .whereType<Map<String, dynamic>>())
+          if (item['provider'] case final String name)
+            name: item['url'] as String?,
+      },
+    );
+  }
 
   static TripLeg _parseLeg(Map<String, dynamic> data) => TripLeg(
     kind: LegKind.values.byName(data['kind'] as String),

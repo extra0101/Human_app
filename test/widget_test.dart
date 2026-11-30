@@ -150,4 +150,48 @@ void main() {
       inInclusiveRange(0, 40),
     );
   });
+
+  testWidgets('edits the diet and budget directly from the shortlist', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const HumanApp());
+    await tester.scrollUntilVisible(find.text('Part 3 example'), 160);
+    await tester.tap(find.text('Part 3 example'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eat Mode'));
+    await tester.pumpAndSettle();
+
+    final vegetarian = find.widgetWithText(OutlinedButton, 'Vegetarian');
+    await tester.scrollUntilVisible(vegetarian, 150);
+    await tester.tap(vegetarian);
+    await tester.pumpAndSettle();
+    final anyDiet = find.widgetWithText(RadioListTile<String>, 'Any diet');
+    expect(
+      find.widgetWithText(RadioListTile<String>, 'Vegetarian'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(RadioListTile<String>, 'Vegan'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    await tester.tap(anyDiet);
+    await tester.tap(find.text('Apply filters'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(OutlinedButton, 'Any diet'), findsOneWidget);
+
+    final budgetTile = find.widgetWithText(OutlinedButton, r'$30 max');
+    await tester.scrollUntilVisible(budgetTile, 150);
+    await tester.tap(budgetTile);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextFormField), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '25');
+    await tester.tap(find.text('Apply filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('India Taste'), findsOneWidget);
+    expect(find.text('Taste of Xi’an'), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, 'Any diet'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, r'$25 max'), findsOneWidget);
+  });
 }

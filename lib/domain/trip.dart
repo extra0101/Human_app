@@ -64,6 +64,7 @@ class Restaurant {
     this.photoAsset,
     this.photoUrl,
     this.photoExample = false,
+    this.photoCategoryDefault = false,
     this.menuUrl,
     this.menuVerified = false,
     this.address,
@@ -84,6 +85,7 @@ class Restaurant {
   final String? photoAsset;
   final String? photoUrl;
   final bool photoExample;
+  final bool photoCategoryDefault;
   final String? menuUrl;
   final bool menuVerified;
   final String? address;

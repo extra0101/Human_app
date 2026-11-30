@@ -179,6 +179,7 @@ class _Venue {
     required this.id,
     required this.name,
     required this.location,
+    required this.amenity,
     required this.cuisine,
     required this.vegetarian,
     required this.site,
@@ -190,6 +191,7 @@ class _Venue {
     id: row[0] as String,
     name: row[1] as String,
     location: GeoPoint((row[2] as num).toDouble(), (row[3] as num).toDouble()),
+    amenity: row[4] as String? ?? 'restaurant',
     cuisine: row[5] as String?,
     vegetarian: row[6] as String?,
     site: row[7] as String?,
@@ -200,11 +202,17 @@ class _Venue {
   final String id;
   final String name;
   final GeoPoint location;
+  final String amenity;
   final String? cuisine;
   final String? vegetarian;
   final String? site;
   final String? address;
   final String? vegan;
+
+  bool get markedVegan =>
+      vegan != 'no' &&
+      (const ['yes', 'only'].contains(vegan) ||
+          (cuisine ?? '').split(';').contains('vegan'));
 
   bool get markedVegetarian =>
       const ['yes', 'only'].contains(vegetarian) ||
@@ -214,26 +222,33 @@ class _Venue {
           .any((tag) => tag == 'vegetarian' || tag == 'vegan');
 
   Restaurant get restaurant {
-    final photo = seattleDishPhoto(id, cuisine);
+    final photo = seattleDishPhoto(id, cuisine, amenity: amenity);
     return Restaurant(
       name: name,
-      dish: markedVegetarian ? 'Vegetarian options listed' : 'Check the menu',
+      dish: markedVegan
+          ? 'Vegan options listed'
+          : markedVegetarian
+          ? 'Vegetarian options listed'
+          : 'Check the menu',
       description: [
         ?address,
         'Check today’s hours with the restaurant.',
       ].join(' · '),
       price: null,
       rating: null,
-      evidence: markedVegetarian
+      evidence: markedVegan
+          ? 'OpenStreetMap lists vegan options. Confirm the dish and its preparation with the restaurant.'
+          : markedVegetarian
           ? 'OpenStreetMap lists vegetarian or vegan options. Confirm the dish, meal price and opening hours.'
           : 'Confirm dietary options, meal price, ratings and opening hours before choosing this stop.',
       address: address,
       menuUrl: site,
       location: location,
-      photoAsset: photo?.asset,
-      photoExample: photo?.example ?? false,
-      photoCredit: photo?.credit,
-      photoCreditUrl: photo?.source,
+      photoAsset: photo.asset,
+      photoExample: photo.example,
+      photoCategoryDefault: photo.categoryDefault,
+      photoCredit: photo.credit,
+      photoCreditUrl: photo.source,
     );
   }
 }
@@ -323,7 +338,11 @@ class _SeattlePlanner {
         [
           for (final venue in venues)
             if (!excluded.contains(venue.id) &&
-                (filters.diet != 'Vegetarian' || venue.vegetarian != 'no'))
+                (switch (filters.diet) {
+                  'Vegan' => venue.markedVegan,
+                  'Vegetarian' => venue.vegetarian != 'no',
+                  _ => true,
+                }))
               (venue: venue, km: _corridorDistance(venue.location, corridor)),
         ].where((candidate) => candidate.km < .9).toList()..sort((a, b) {
           final aScore =

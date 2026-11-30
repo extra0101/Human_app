@@ -95,13 +95,22 @@ test('plans both transit halves and preserves unknown menu and transfer prices',
     { ...restaurant, id: 'closed', businessStatus: 'CLOSED_TEMPORARILY' },
     { ...restaurant, id: 'low-rating', rating: 3.9 },
   ];
+  const veganRestaurant = {
+    ...restaurant,
+    id: 'vegan',
+    types: ['vegan_restaurant', 'cafe'],
+  };
   const calls = [];
   const planner = new GoogleTripPlanner({
     key: 'fake-test-key',
     fetcher: async (url, options) => {
       const body = JSON.parse(options.body);
       calls.push(body);
-      if (url.includes('places.googleapis.com')) return Response.json({ places: allPlaces });
+      if (url.includes('places.googleapis.com')) {
+        const places = body.includedTypes.includes('vegan_restaurant')
+          ? [restaurant, veganRestaurant] : allPlaces;
+        return Response.json({ places });
+      }
       const requestedStart = Date.parse(body.departureTime);
       const ride = body.origin.placeId ? 20 : body.destination.placeId ? 10 : 35;
       return Response.json({ routes: [route(requestedStart, ride, body.origin.placeId ? undefined : '$3')] });
@@ -128,6 +137,17 @@ test('plans both transit halves and preserves unknown menu and transfer prices',
   assert.equal(meal.journeyFare, '$3 to meal');
   assert.equal(calls.find((call) => call.origin?.placeId).departureTime, '2026-11-30T19:49:00.000Z');
   assert.deepEqual((await planner.plan({ ...request, excludedPlaceIds: ['good'] })).candidates, []);
+  const veganRequest = readTripInput({
+    ...request,
+    departure: new Date(departure).toISOString(),
+    deadline: new Date(request.deadline).toISOString(),
+    filters: { ...filters, diet: 'Vegan' },
+  }, departure - minute);
+  const veganPlans = (await planner.plan(veganRequest)).candidates;
+  assert.deepEqual(veganPlans.map(({ id }) => id), ['vegan']);
+  assert.equal(veganPlans[0].restaurant.amenity, 'cafe');
+  assert.match(veganPlans[0].restaurant.evidence, /lists this as a vegan restaurant/);
+  assert.equal(veganPlans[0].restaurant.dish, 'Check the menu');
 });
 
 test('plans a trip through the HTTP service and guards authorization, input and quota', async (t) => {

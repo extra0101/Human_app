@@ -5,6 +5,7 @@ import '../../domain/trip.dart';
 import 'geographic_route_map.dart';
 import 'google_dish_photo.dart';
 import 'meal_filters_button.dart';
+import 'planner_forms.dart' show MealFilterField;
 import 'planner_links.dart';
 import 'route_map.dart';
 
@@ -17,6 +18,7 @@ class ShortlistScreen extends StatelessWidget {
     required this.onSelect,
     required this.onPreview,
     required this.onEditFilters,
+    this.onEditCriterion,
     required this.onMenu,
     required this.onCompare,
     required this.onBack,
@@ -30,6 +32,7 @@ class ShortlistScreen extends StatelessWidget {
   final ValueChanged<TripPlan> onSelect;
   final VoidCallback onPreview;
   final VoidCallback onEditFilters;
+  final ValueChanged<MealFilterField>? onEditCriterion;
   final VoidCallback onMenu;
   final VoidCallback onCompare;
   final VoidCallback onBack;
@@ -103,7 +106,10 @@ class ShortlistScreen extends StatelessWidget {
             TripAttribution(source: selected.source),
           ],
           const SizedBox(height: 10),
-          _Criteria(filters: filters),
+          _Criteria(
+            filters: filters,
+            onEdit: onEditCriterion ?? (_) => onEditFilters(),
+          ),
           if (selected.restaurant != null)
             Align(
               alignment: Alignment.centerLeft,
@@ -273,11 +279,13 @@ class RestaurantPhotoCredit extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (restaurant.photoExample)
-          const Padding(
-            padding: EdgeInsets.only(top: 5),
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
             child: Text(
-              'Dish example',
-              style: TextStyle(
+              restaurant.photoCategoryDefault
+                  ? 'Category example'
+                  : 'Dish example',
+              style: const TextStyle(
                 color: plannerTeal,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
@@ -674,9 +682,10 @@ class _RestaurantCard extends StatelessWidget {
 const _cardText = TextStyle(fontSize: 17, height: 1.18, color: plannerInk);
 
 class _Criteria extends StatelessWidget {
-  const _Criteria({required this.filters});
+  const _Criteria({required this.filters, required this.onEdit});
 
   final MealFilters filters;
+  final ValueChanged<MealFilterField> onEdit;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -686,21 +695,21 @@ class _Criteria extends StatelessWidget {
       final columns = constraints.maxWidth >= 340 && !largeText ? 3 : 2;
       final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
       final criteria = [
-        (Icons.eco_outlined, 'Food', filters.diet),
+        (MealFilterField.diet, 'Food', filters.diet),
         (
-          Icons.health_and_safety_outlined,
+          MealFilterField.allergy,
           'Allergy note',
           filters.allergyNote.isEmpty ? 'None entered' : 'Note added',
         ),
-        (Icons.route_outlined, 'Added travel', '${filters.maxAdded} min max'),
-        (Icons.directions_walk, 'Walking', '${filters.maxWalk} min max'),
         (
-          Icons.payments_outlined,
-          'Price / person',
-          '\$${filters.maxPrice} max',
+          MealFilterField.addedTravel,
+          'Added travel',
+          '${filters.maxAdded} min max',
         ),
+        (MealFilterField.walking, 'Walking', '${filters.maxWalk} min max'),
+        (MealFilterField.price, 'Price / person', '\$${filters.maxPrice} max'),
         (
-          Icons.star_outline,
+          MealFilterField.rating,
           'Rating',
           '${filters.minRating.toStringAsFixed(1)}+',
         ),
@@ -709,46 +718,59 @@ class _Criteria extends StatelessWidget {
         spacing: gap,
         runSpacing: gap,
         children: [
-          for (final (icon, label, value) in criteria)
+          for (final (field, label, value) in criteria)
             SizedBox(
               width: width,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: icon == Icons.eco_outlined
+              child: OutlinedButton(
+                onPressed: () => onEdit(field),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: field == MealFilterField.diet
                       ? plannerMint
                       : Colors.white,
-                  border: Border.all(color: plannerBorder),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Padding(
+                  foregroundColor: plannerTeal,
+                  minimumSize: const Size(0, 72),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,
                     vertical: 8,
                   ),
-                  child: Column(
-                    children: [
-                      Icon(icon, size: 24, color: plannerTeal),
-                      const SizedBox(height: 2),
-                      Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: plannerMuted,
-                        ),
-                      ),
-                      Text(
-                        value,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: plannerInk,
-                        ),
-                      ),
-                    ],
+                  side: const BorderSide(color: plannerBorder),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                ),
+                child: Column(
+                  children: [
+                    Stack(
+                      children: [
+                        Align(
+                          child: Icon(field.icon, size: 24, color: plannerTeal),
+                        ),
+                        const Align(
+                          alignment: Alignment.centerRight,
+                          child: Icon(Icons.expand_more, size: 18),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: plannerMuted,
+                      ),
+                    ),
+                    Text(
+                      value,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: plannerInk,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

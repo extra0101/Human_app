@@ -1,6 +1,6 @@
 # Meal photo credits
 
-The app bundles resized Wikimedia Commons photographs. Exact venue photos are keyed to the OpenStreetMap feature ID. The app labels the other photographs as dish examples and selects them using the cuisine tags or publicly documented specialties. Each file remains available under its source license.
+The app bundles resized Wikimedia Commons photographs. Exact venue photos are keyed to the OpenStreetMap feature ID. Dish examples use cuisine tags or publicly documented specialties. Category examples use the venue type, with coffee for cafés, a burger for fast food, and a salad for restaurants. Each file remains available under its source license.
 
 | Asset | Original image | Credit | License |
 | --- | --- | --- | --- |

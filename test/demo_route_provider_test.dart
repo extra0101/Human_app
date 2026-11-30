@@ -10,6 +10,10 @@ void main() {
       expect(tripTime((await demo.normal(demoTrip)).arrival), '12:05 PM');
       final plans = await demo.search(demoTrip, const MealFilters());
       expect(plans.map((p) => p.id), ['india', 'xian']);
+      expect(
+        await demo.search(demoTrip, const MealFilters(diet: 'Vegan')),
+        isEmpty,
+      );
       final india = plans.first;
       final xian = plans.last;
       expect(

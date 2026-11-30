@@ -110,8 +110,11 @@ class DemoRouteProvider implements RouteProvider {
         restaurant.price! <= filters.maxPrice &&
         restaurant.rating != null &&
         restaurant.rating! >= filters.minRating &&
-        (filters.diet != 'Vegetarian' ||
-            restaurant.evidence.startsWith('Vegetarian')) &&
+        (switch (filters.diet) {
+          'Vegetarian' => restaurant.evidence.startsWith('Vegetarian'),
+          'Vegan' => false,
+          _ => true,
+        }) &&
         plan.walkMinutes <= filters.maxWalk &&
         plan.addedMinutes <= filters.maxAdded &&
         plan.fitsDeadline;

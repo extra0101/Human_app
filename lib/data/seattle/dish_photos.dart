@@ -3,17 +3,21 @@ typedef SeattleDishPhoto = ({
   String credit,
   String source,
   bool example,
+  bool categoryDefault,
 });
 
-SeattleDishPhoto? seattleDishPhoto(String venueId, String? cuisine) {
+SeattleDishPhoto seattleDishPhoto(
+  String venueId,
+  String? cuisine, {
+  String amenity = 'restaurant',
+}) {
   if (_venuePhotos[venueId] case final photo?) {
     return _photo(photo, example: false);
   }
   if (_venueCuisineExamples[venueId] case final photo?) {
     return _photo(photo, example: true);
   }
-  if (cuisine == null) return null;
-  final tags = cuisine
+  final tags = (cuisine ?? '')
       .toLowerCase()
       .split(';')
       .map((tag) => tag.trim())
@@ -21,12 +25,32 @@ SeattleDishPhoto? seattleDishPhoto(String venueId, String? cuisine) {
   for (final entry in _cuisineExamples.entries) {
     if (tags.contains(entry.key)) return _photo(entry.value, example: true);
   }
-  return null;
+  return categoryDishPhoto(amenity);
 }
 
-SeattleDishPhoto _photo(String key, {required bool example}) {
+SeattleDishPhoto categoryDishPhoto(String amenity) => _photo(
+  switch (amenity.trim().toLowerCase()) {
+    'cafe' => 'coffee',
+    'fast_food' => 'burger',
+    _ => 'salad',
+  },
+  example: true,
+  categoryDefault: true,
+);
+
+SeattleDishPhoto _photo(
+  String key, {
+  required bool example,
+  bool categoryDefault = false,
+}) {
   final (asset, credit, source) = _images[key]!;
-  return (asset: asset, credit: credit, source: source, example: example);
+  return (
+    asset: asset,
+    credit: credit,
+    source: source,
+    example: example,
+    categoryDefault: categoryDefault,
+  );
 }
 
 // OSM feature IDs distinguish branches with the same name.

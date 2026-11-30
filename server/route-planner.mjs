@@ -1,5 +1,6 @@
 const routesEndpoint = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const placesEndpoint = 'https://places.googleapis.com/v1/places:searchNearby';
+const veganRestaurantType = 'vegan_restaurant';
 const minute = 60_000;
 const day = 24 * 60 * minute;
 
@@ -349,8 +350,9 @@ function qualifiesAsCandidate(place, filters, excluded) {
   if (typeof place.rating === 'number' && place.rating < filters.minRating) return false;
   const lower = usd(place.priceRange?.startPrice);
   if (lower != null && lower > filters.maxPrice) return false;
-  const needsVegetarian = filters.diet.trim().toLowerCase() === 'vegetarian';
-  return !needsVegetarian || place.servesVegetarianFood !== false;
+  const diet = filters.diet.trim().toLowerCase();
+  if (diet === 'vegan') return place.types?.includes(veganRestaurantType) === true;
+  return diet !== 'vegetarian' || place.servesVegetarianFood !== false;
 }
 
 function assemblePlan(request, plan, restaurant, options = {}) {
@@ -409,9 +411,9 @@ export class GoogleTripPlanner {
     return parseRoute(data.routes?.[0], departure);
   }
 
-  async nearby(center) {
+  async nearby(center, type) {
     const data = await this.request(placesEndpoint, placeFields, {
-      includedTypes: ['restaurant'],
+      includedTypes: [type],
       maxResultCount: 5,
       rankPreference: 'POPULARITY',
       languageCode: 'en',
@@ -434,10 +436,16 @@ export class GoogleTripPlanner {
         outbound.walkingMinutes + onward.walkingMinutes > filters.maxWalk) return null;
     const addedMinutes = Math.ceil((onward.arrival - normal.arrival - filters.mealMinutes * minute) / minute);
     if (addedMinutes > filters.maxAdded) return null;
-    const isVegetarian = filters.diet.trim().toLowerCase() === 'vegetarian';
-    const evidence = isVegetarian && restaurant.servesVegetarianFood === true
-      ? 'Google Maps lists vegetarian food. Ask the restaurant which dish meets your needs.'
-      : 'Ask the restaurant about the menu and preparation.';
+    const diet = filters.diet.trim().toLowerCase();
+    const evidence = diet === 'vegan'
+      ? 'Google Maps lists this as a vegan restaurant. Ask the restaurant about the dish and preparation.'
+      : diet === 'vegetarian' && restaurant.servesVegetarianFood === true
+        ? 'Google Maps lists vegetarian food. Ask the restaurant which dish meets your needs.'
+        : 'Ask the restaurant about the menu and preparation.';
+    const types = restaurant.types ?? [];
+    const amenity = types.includes('cafe') || types.includes('coffee_shop')
+      ? 'cafe'
+      : types.includes('fast_food_restaurant') ? 'fast_food' : 'restaurant';
     const attributions = (restaurant.attributions ?? [])
       .filter(({ provider }) => typeof provider === 'string' && provider.trim())
       .map(({ provider, providerUri }) => ({ provider: provider.trim(), url: secureWebsite(providerUri) }));
@@ -451,6 +459,7 @@ export class GoogleTripPlanner {
         ...attributions.map(({ provider }) => provider),
       ].join(' · '),
       evidence,
+      amenity,
       price: null,
       rating: restaurant.rating ?? null,
       menuUrl: secureWebsite(restaurant.websiteUri),
@@ -483,10 +492,12 @@ export class GoogleTripPlanner {
       return { normal: normalPlan, candidates: [] };
     }
     const areas = sampleRoute(normal.routePath);
-    const placesByArea = await Promise.all(areas.map((area) => this.nearby(area)));
-    const allPlaces = [...new Map(placesByArea.flat().map((place) => [place.id, place])).values()];
     const { filters } = request;
-    const vegetarian = filters.diet.trim().toLowerCase() === 'vegetarian';
+    const diet = filters.diet.trim().toLowerCase();
+    const placeType = diet === 'vegan' ? veganRestaurantType : 'restaurant';
+    const placesByArea = await Promise.all(areas.map((area) => this.nearby(area, placeType)));
+    const allPlaces = [...new Map(placesByArea.flat().map((place) => [place.id, place])).values()];
+    const vegetarian = diet === 'vegetarian';
     const candidates = allPlaces
       .filter((place) => qualifiesAsCandidate(place, filters, request.excludedPlaceIds))
       .sort((a, b) => (vegetarian ? Number(b.servesVegetarianFood === true) -

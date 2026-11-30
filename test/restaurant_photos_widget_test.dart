@@ -8,26 +8,32 @@ void main() {
     'displays a bundled image and opens its photos without selecting its trip',
     (tester) async {
       final arrival = DateTime(2026, 11, 30, 12);
-      TripPlan plan(String name, {String? photo}) => TripPlan(
-        id: name,
-        restaurant: Restaurant(
-          name: name,
-          dish: 'Check menu',
-          description: '',
-          price: null,
-          rating: null,
-          photoAsset: photo,
-          photoExample: photo != null,
-        ),
-        legs: const [],
-        arrival: arrival,
-        addedMinutes: 5,
-        deadline: arrival,
-        origin: 'Westlake',
-        destination: 'U District Station',
-        isScheduled: true,
+      TripPlan plan(String name, {String? photo, bool category = false}) =>
+          TripPlan(
+            id: name,
+            restaurant: Restaurant(
+              name: name,
+              dish: 'Check menu',
+              description: '',
+              price: null,
+              rating: null,
+              photoAsset: photo,
+              photoExample: photo != null,
+              photoCategoryDefault: category,
+            ),
+            legs: const [],
+            arrival: arrival,
+            addedMinutes: 5,
+            deadline: arrival,
+            origin: 'Westlake',
+            destination: 'U District Station',
+            isScheduled: true,
+          );
+      final first = plan(
+        'First restaurant',
+        photo: 'assets/meal_photos/coffee.jpg',
+        category: true,
       );
-      final first = plan('First restaurant');
       final second = plan(
         'Second restaurant',
         photo: 'assets/images/india_taste.jpg',
@@ -51,10 +57,10 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Photos'), findsOneWidget);
+      expect(find.text('Category example'), findsOneWidget);
       expect(find.text('Dish example'), findsOneWidget);
-      expect(find.byType(Image), findsOneWidget);
-      await tester.tap(find.byType(Image));
+      expect(find.byType(Image), findsNWidgets(2));
+      await tester.tap(find.byType(Image).last);
       await tester.pump();
 
       expect(photosRequested, second);

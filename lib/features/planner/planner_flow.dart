@@ -176,8 +176,8 @@ class _PlannerFlowState extends State<PlannerFlow> {
     }
   }
 
-  Future<void> _editFilters() async {
-    final next = await editMeals(context, filters);
+  Future<void> _editFilters({MealFilterField? field}) async {
+    final next = await editMeals(context, filters, field: field);
     if (next == null || !mounted) return;
     setState(() => filters = next);
     if (stage != _Stage.home) await _refresh();
@@ -569,6 +569,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
       onSelect: (plan) => setState(() => selected = plan),
       onPreview: () => _show(_Stage.preview),
       onEditFilters: _editFilters,
+      onEditCriterion: (field) => _editFilters(field: field),
       onMenu: _menu,
       onCompare: () => _show(_Stage.compare),
       onBack: _back,

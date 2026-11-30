@@ -10,20 +10,42 @@ import '../../domain/trip.dart';
 import 'meal_filters_button.dart';
 import 'planner_links.dart';
 
-Future<MealFilters?> editMeals(BuildContext context, MealFilters current) {
+enum MealFilterField {
+  diet('Food preference', Icons.eco_outlined),
+  allergy('Allergy note', Icons.health_and_safety_outlined),
+  addedTravel('Maximum added travel', Icons.route_outlined),
+  walking('Maximum walking', Icons.directions_walk),
+  price('Budget per person', Icons.payments_outlined),
+  rating('Minimum rating', Icons.star_outline),
+  mealBreak('Meal break', Icons.timer_outlined);
+
+  const MealFilterField(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+}
+
+const _diets = ['Any diet', 'Vegetarian', 'Vegan'];
+
+Future<MealFilters?> editMeals(
+  BuildContext context,
+  MealFilters current, {
+  MealFilterField? field,
+}) {
   return showModalBottomSheet<MealFilters>(
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
     constraints: const BoxConstraints(maxWidth: 570),
-    builder: (context) => _FiltersForm(current),
+    builder: (context) => _FiltersForm(current, field),
   );
 }
 
 class _FiltersForm extends StatefulWidget {
-  const _FiltersForm(this.current);
+  const _FiltersForm(this.current, this.field);
 
   final MealFilters current;
+  final MealFilterField? field;
 
   @override
   State<_FiltersForm> createState() => _FiltersFormState();
@@ -37,7 +59,7 @@ class _FiltersFormState extends State<_FiltersForm> {
   late final walk = TextEditingController(text: '${widget.current.maxWalk}');
   late final added = TextEditingController(text: '${widget.current.maxAdded}');
   late final rating = TextEditingController(
-    text: widget.current.minRating.toStringAsFixed(1),
+    text: widget.current.minRating.toString(),
   );
   late final meal = TextEditingController(
     text: '${widget.current.mealMinutes}',
@@ -53,8 +75,7 @@ class _FiltersFormState extends State<_FiltersForm> {
 
   Widget _number(
     TextEditingController controller,
-    String label,
-    IconData icon,
+    MealFilterField field,
     String unit,
     int max, {
     int min = 0,
@@ -64,7 +85,7 @@ class _FiltersFormState extends State<_FiltersForm> {
     style: Theme.of(context).textTheme.bodyLarge,
     keyboardType: TextInputType.numberWithOptions(decimal: decimal),
     inputFormatters: decimal ? null : [FilteringTextInputFormatter.digitsOnly],
-    decoration: _decoration(label, icon, suffix: unit),
+    decoration: _decoration(field, suffix: unit),
     validator: (value) {
       final number = decimal
           ? double.tryParse(value ?? '')
@@ -77,18 +98,100 @@ class _FiltersFormState extends State<_FiltersForm> {
   );
 
   InputDecoration _decoration(
-    String label,
-    IconData icon, {
+    MealFilterField field, {
     String? suffix,
     String? help,
   }) => InputDecoration(
-    labelText: label,
-    prefixIcon: Icon(icon, size: 28, color: teal),
+    labelText: field.label,
+    prefixIcon: Icon(field.icon, size: 28, color: teal),
     prefixIconConstraints: const BoxConstraints(minWidth: 58, minHeight: 54),
     suffixText: suffix,
     helperText: help,
     helperMaxLines: 3,
     errorMaxLines: 2,
+  );
+
+  void _selectDiet(String? option) {
+    if (option != null) setState(() => diet = option);
+  }
+
+  Widget _dietChoices() => RadioGroup<String>(
+    groupValue: diet,
+    onChanged: _selectDiet,
+    child: Column(
+      children: [
+        for (final option in _diets)
+          Card(
+            color: option == diet ? mint : Colors.white,
+            child: RadioListTile<String>(
+              value: option,
+              activeColor: teal,
+              visualDensity: VisualDensity.standard,
+              title: Text(option, style: Theme.of(context).textTheme.bodyLarge),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _field(MealFilterField field) => switch (field) {
+    MealFilterField.diet => DropdownButtonFormField<String>(
+      initialValue: diet,
+      isExpanded: true,
+      style: Theme.of(context).textTheme.bodyLarge,
+      items: [
+        for (final option in _diets)
+          DropdownMenuItem(value: option, child: Text(option)),
+      ],
+      onChanged: _selectDiet,
+      decoration: _decoration(field),
+    ),
+    MealFilterField.allergy => TextFormField(
+      controller: allergy,
+      style: Theme.of(context).textTheme.bodyLarge,
+      maxLines: 2,
+      minLines: 1,
+      decoration: _decoration(
+        field,
+        help: 'Keep a note to confirm with the restaurant.',
+      ),
+    ),
+    MealFilterField.addedTravel => _number(added, field, 'min', 300),
+    MealFilterField.walking => _number(walk, field, 'min', 180),
+    MealFilterField.price => _number(price, field, 'USD', 500),
+    MealFilterField.rating => _number(
+      rating,
+      field,
+      'out of 5',
+      5,
+      decimal: true,
+    ),
+    MealFilterField.mealBreak => _number(meal, field, 'min', 180, min: 5),
+  };
+
+  Widget _tripLimits() => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 12.0;
+      final largeText = MediaQuery.textScalerOf(context).scale(16) > 18;
+      final useColumns = constraints.maxWidth >= 500 && !largeText;
+      final width = useColumns
+          ? (constraints.maxWidth - gap) / 2
+          : constraints.maxWidth;
+      return Wrap(
+        spacing: gap,
+        runSpacing: 14,
+        children: [
+          for (final field in const [
+            MealFilterField.walking,
+            MealFilterField.addedTravel,
+            MealFilterField.price,
+            MealFilterField.rating,
+            MealFilterField.mealBreak,
+          ])
+            SizedBox(width: width, child: _field(field)),
+        ],
+      );
+    },
   );
 
   void _apply() {
@@ -123,107 +226,26 @@ class _FiltersFormState extends State<_FiltersForm> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Eat Mode filters',
+                    widget.field?.label ?? 'Eat Mode filters',
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    initialValue: diet,
-                    isExpanded: true,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'Vegetarian',
-                        child: Text('Vegetarian'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'Any diet',
-                        child: Text('Any diet'),
-                      ),
-                    ],
-                    onChanged: (option) =>
-                        setState(() => diet = option ?? diet),
-                    decoration: _decoration(
-                      'Food preference',
-                      Icons.eco_outlined,
+                  if (widget.field case final field?)
+                    field == MealFilterField.diet
+                        ? _dietChoices()
+                        : _field(field)
+                  else ...[
+                    _field(MealFilterField.diet),
+                    const SizedBox(height: 12),
+                    _field(MealFilterField.allergy),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Trip limits',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: allergy,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    maxLines: 2,
-                    minLines: 1,
-                    decoration: _decoration(
-                      'Allergy note',
-                      Icons.health_and_safety_outlined,
-                      help: 'Keep a note to confirm with the restaurant.',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Trip limits',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 12),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      const gap = 12.0;
-                      final largeText =
-                          MediaQuery.textScalerOf(context).scale(16) > 18;
-                      final useColumns =
-                          constraints.maxWidth >= 500 && !largeText;
-                      final width = useColumns
-                          ? (constraints.maxWidth - gap) / 2
-                          : constraints.maxWidth;
-                      return Wrap(
-                        spacing: gap,
-                        runSpacing: 14,
-                        children: [
-                          for (final field in [
-                            _number(
-                              walk,
-                              'Maximum walking',
-                              Icons.directions_walk,
-                              'min',
-                              180,
-                            ),
-                            _number(
-                              added,
-                              'Maximum added travel',
-                              Icons.route_outlined,
-                              'min',
-                              300,
-                            ),
-                            _number(
-                              price,
-                              'Budget per person',
-                              Icons.payments_outlined,
-                              'USD',
-                              500,
-                            ),
-                            _number(
-                              rating,
-                              'Minimum rating',
-                              Icons.star_outline,
-                              'out of 5',
-                              5,
-                              decimal: true,
-                            ),
-                            _number(
-                              meal,
-                              'Meal break',
-                              Icons.timer_outlined,
-                              'min',
-                              180,
-                              min: 5,
-                            ),
-                          ])
-                            SizedBox(width: width, child: field),
-                        ],
-                      );
-                    },
-                  ),
+                    const SizedBox(height: 12),
+                    _tripLimits(),
+                  ],
                 ],
               ),
             ),
