@@ -865,7 +865,7 @@ class TripLegDetails extends StatelessWidget {
     final mealAfter = _mealAfter(plan);
     final steps = [
       for (final (index, leg) in plan.legs.indexed) ...[
-        _LegRow(leg: leg),
+        _LegRow(leg: leg, walkLabel: plan.walkLabel(index)),
         if (plan.mealMinutes > 0 && index == mealAfter)
           _DetailRow(
             icon: Icons.restaurant,
@@ -900,9 +900,10 @@ class TripLegDetails extends StatelessWidget {
 }
 
 class _LegRow extends StatelessWidget {
-  const _LegRow({required this.leg});
+  const _LegRow({required this.leg, required this.walkLabel});
 
   final TripLeg leg;
+  final String walkLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -916,9 +917,9 @@ class _LegRow extends StatelessWidget {
           : (leg.kind == LegKind.bus
                 ? Icons.directions_bus_outlined
                 : Icons.train_outlined),
-      title: walking
+      title: walking && walkLabel == 'Walk'
           ? 'Walk ${leg.minutes} min'
-          : '$service · ${leg.minutes} min',
+          : '${walking ? walkLabel : service} · ${leg.minutes} min',
       detail: walking
           ? null
           : [

@@ -72,9 +72,14 @@ class _GeographicRouteMapState extends State<GeographicRouteMap> {
         .expand((leg) => [leg.boardStop, leg.exitStop])
         .whereType<String>()
         .toSet();
+    final lunch = plan.restaurant == null
+        ? null
+        : 'Lunch ${plan.mealMinutes} minutes';
+    final lunchAfter = plan.mealStopAfterLeg ?? plan.legs.length;
     final description = [
       plan.origin,
-      for (final leg in plan.legs)
+      if (lunchAfter == 0) ?lunch,
+      for (final (index, leg) in plan.legs.indexed) ...[
         leg.isTransit
             ? [
                 leg.label,
@@ -82,8 +87,9 @@ class _GeographicRouteMapState extends State<GeographicRouteMap> {
                 '${leg.minutes} minutes',
                 leg.fare,
               ].whereType<String>().join(', ')
-            : 'Walk ${leg.minutes} minutes',
-      if (plan.restaurant != null) 'Lunch ${plan.mealMinutes} minutes',
+            : '${plan.walkLabel(index)} ${leg.minutes} minutes',
+        if (index + 1 == lunchAfter) ?lunch,
+      ],
       plan.destination,
       if (stops.isNotEmpty) 'Stops: ${stops.join('; ')}',
     ].join('. ');
@@ -277,12 +283,14 @@ class _GeographicPainter extends CustomPainter {
       labeler.reserve(at, 16);
     }
 
-    for (final route in routes) {
+    for (final (index, route) in routes.indexed) {
       final anchors = _anchors(route.points);
       if (anchors.isEmpty && route.leg.boardPoint != null) {
         anchors.add(view.project(route.leg.boardPoint!));
       }
-      if (anchors.isNotEmpty) labeler.segment(route.leg, anchors);
+      if (anchors.isNotEmpty) {
+        labeler.segment(route.leg, anchors, walkLabel: plan.walkLabel(index));
+      }
     }
     if (meal != null) {
       labeler.place(
@@ -408,10 +416,13 @@ class _MapLabels {
   void reserve(Offset at, double radius) =>
       occupied.add(Rect.fromCircle(center: at, radius: radius));
 
-  void segment(TripLeg leg, List<Offset> anchors) {
+  void segment(TripLeg leg, List<Offset> anchors, {required String walkLabel}) {
     if (!leg.isTransit) {
+      final time = '${leg.minutes} min';
       place(
-        TextSpan(text: 'Walk ${leg.minutes} min'),
+        TextSpan(
+          text: walkLabel == 'Walk' ? 'Walk $time' : '$walkLabel · $time',
+        ),
         anchors,
         color: walkRoute,
         leader: true,

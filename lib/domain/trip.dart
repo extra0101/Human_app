@@ -187,6 +187,18 @@ class TripPlan {
     (total, leg) => total + (leg.kind == LegKind.walk ? leg.minutes : 0),
   );
 
+  String walkLabel(int index) {
+    final meal = mealStopAfterLeg;
+    if (meal == null) return 'Walk';
+    if (index + 1 == meal) return 'Walk to lunch';
+    if (index == meal) {
+      return legs.skip(index + 1).any((leg) => leg.isTransit)
+          ? 'Walk to transit'
+          : 'Walk to destination';
+    }
+    return 'Walk';
+  }
+
   TripLeg? get nextAfterMeal => legs
       .skip(mealStopAfterLeg ?? 0)
       .where((leg) => leg.isTransit)
