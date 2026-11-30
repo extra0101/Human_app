@@ -43,10 +43,10 @@ class SeattleAddressSearch {
   final Map<String, List<List<dynamic>>> _byHouse;
   final List<SeattleLocation> _venues;
   late final _namedPlaces = [
-    for (final place in _venues) (place, [_nameKey(place.name)]),
     for (final (name, address, aliases) in _landmarks)
       if (_landmarkAt(name, address) case final place?)
         (place, [_nameKey(name), ...aliases.map(_nameKey)]),
+    for (final place in _venues) (place, [_nameKey(place.name)]),
   ];
   late final _stationAliases = {
     for (final (name, stopName, aliases) in _stationShortcuts)
@@ -64,9 +64,12 @@ class SeattleAddressSearch {
       if (addresses.isNotEmpty) return addresses;
     }
 
-    final needle = _nameKey(typed);
+    final normalized = _nameKey(typed);
+    final campusQuery = _campusQueries.contains(normalized);
+    final needle = campusQuery ? 'uw' : normalized;
     if (needle.isEmpty) return const [];
-    if (_stationAliases[needle] case final station?) return [station];
+    final station = _stationAliases[needle];
+    if (!campusQuery && station != null) return [station];
 
     final exact = <SeattleLocation>[];
     final prefix = <SeattleLocation>[];
@@ -80,12 +83,18 @@ class SeattleAddressSearch {
         contains.add(place);
       }
     }
-    if (exact.isNotEmpty) return exact.take(limit).toList();
+    if (!campusQuery && exact.isNotEmpty) return exact.take(limit).toList();
 
     final stops = _network.findStops(typed, limit: limit).map(_fromStop);
     final seen = <String>{};
     return [
-      for (final place in [...prefix, ...stops, ...contains])
+      for (final place in [
+        ?station,
+        ...exact,
+        ...prefix,
+        ...stops,
+        ...contains,
+      ])
         if (seen.add(place.id)) place,
     ].take(limit).toList();
   }
@@ -256,6 +265,14 @@ class SeattleAddressSearch {
   static final _ordinal = RegExp(r'^([0-9]+)(?:st|nd|rd|th)$');
   static final _plusFour = RegExp(r'\b([0-9]{5})-[0-9]{4}\b');
   static final _washington = RegExp(r'\bwashington\b');
+
+  static const _campusQueries = {
+    'uw',
+    'u w',
+    'uw campus',
+    'university of washington',
+    'univ of washington',
+  };
 
   static const _stationShortcuts = [
     (

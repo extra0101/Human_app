@@ -7,6 +7,11 @@ import 'package:human_app/domain/trip.dart';
 import 'package:human_app/features/planner/planner_forms.dart';
 
 class _PlaceLookup extends Fake implements SeattleMealProvider {
+  _PlaceLookup({this.failFirst = false});
+
+  final bool failFirst;
+  var attempts = 0;
+
   static const stadium = SeattleLocation(
     id: 'stadium',
     name: 'Husky Stadium',
@@ -21,19 +26,24 @@ class _PlaceLookup extends Fake implements SeattleMealProvider {
   );
 
   @override
-  Future<List<SeattleLocation>> locationSuggestions(String query) async =>
-      switch (query) {
-        'uw stadium' => [stadium],
-        'uw mechanical buiding' => [engineering],
-        'uw' => [stadium, engineering],
-        _ => [],
-      };
+  Future<List<SeattleLocation>> locationSuggestions(String query) async {
+    if (attempts++ == 0 && failFirst) {
+      throw const SeattlePlanningException('Place data unavailable');
+    }
+    return switch (query) {
+      'uw stadium' => [stadium],
+      'uw mechanical buiding' => [engineering],
+      'uw' => [stadium, engineering],
+      _ => [],
+    };
+  }
 }
 
 Future<void> _openForm(
   WidgetTester tester,
-  ValueChanged<TripRequest?> onResult,
-) async {
+  ValueChanged<TripRequest?> onResult, {
+  SeattleMealProvider? lookup,
+}) async {
   final departure = DateTime.now().add(const Duration(minutes: 30));
   await tester.pumpWidget(
     MaterialApp(
@@ -49,7 +59,7 @@ Future<void> _openForm(
                   departure: departure,
                   deadline: departure.add(const Duration(hours: 1)),
                 ),
-                seattle: _PlaceLookup(),
+                seattle: lookup ?? _PlaceLookup(),
               ),
             ),
             child: const Text('Open trip form'),
@@ -106,5 +116,23 @@ void main() {
 
     expect(tester.widget<TextField>(origin).controller?.text, 'Husky Stadium');
     expect(tester.widget<TextField>(destination).focusNode?.hasFocus, isTrue);
+  });
+
+  testWidgets('retries the same search after a transient failure', (
+    tester,
+  ) async {
+    final lookup = _PlaceLookup(failFirst: true);
+    await _openForm(tester, (_) {}, lookup: lookup);
+    await tester.enterText(origin, 'uw');
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry place search'), findsOneWidget);
+
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(lookup.attempts, 2);
+    expect(find.text('Husky Stadium'), findsOneWidget);
+    expect(find.text('Mechanical Engineering Building'), findsOneWidget);
+    expect(tester.widget<TextField>(origin).controller?.text, 'uw');
   });
 }

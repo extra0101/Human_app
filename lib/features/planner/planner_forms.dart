@@ -173,7 +173,7 @@ class _TripEndpoint {
   final FocusNode focus = FocusNode();
   final FocusNode focusGroup = FocusNode();
   SeattleLocation? selected;
-  Future<List<SeattleLocation>>? suggestions;
+  Future<List<SeattleLocation>?>? suggestions;
   Timer? debounce;
   String? error;
 
@@ -226,11 +226,26 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     if (provider == null || query.length < 2) return;
     field.debounce = Timer(const Duration(milliseconds: 140), () {
       if (!mounted || field.controller.text.trim() != query) return;
-      final suggestions = provider.locationSuggestions(query);
-      setState(() {
-        field.suggestions = suggestions;
-      });
+      _suggest(provider, field, query);
     });
+  }
+
+  Future<List<SeattleLocation>?> _suggest(
+    SeattleMealProvider provider,
+    _TripEndpoint field,
+    String query,
+  ) {
+    final future = provider
+        .locationSuggestions(query)
+        .then<List<SeattleLocation>?>(
+          (places) => places,
+          onError: (Object _, StackTrace _) => null,
+        );
+    setState(() {
+      field.error = null;
+      field.suggestions = future;
+    });
+    return future;
   }
 
   void _select(
@@ -255,25 +270,23 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     if (provider == null || field.selected != null) return true;
     field.debounce?.cancel();
     final query = field.controller.text.trim();
-    final future = field.suggestions ?? provider.locationSuggestions(query);
-    setState(() {
-      field.suggestions = future;
-    });
-    try {
-      final options = await future;
+    final pending = field.suggestions;
+    var options = await (pending ?? _suggest(provider, field, query));
+    if (!mounted || revision != inputRevision) return false;
+    if (options == null && pending != null) {
+      options = await _suggest(provider, field, query);
       if (!mounted || revision != inputRevision) return false;
-      if (options.length == 1) {
-        _select(field, options.single, dismissKeyboard: false);
-        return true;
-      }
+    }
+    if (options?.length == 1) {
+      _select(field, options!.single, dismissKeyboard: false);
+      return true;
+    }
+    if (options != null) {
       setState(() {
-        field.error = options.isEmpty
+        field.error = options!.isEmpty
             ? 'Try the street number and name, or add the city.'
             : 'Select the address or place you want.';
       });
-    } on Exception {
-      if (!mounted || revision != inputRevision) return false;
-      setState(() => field.error = 'Could not search places. Try again.');
     }
     field.focus.requestFocus();
     return false;
@@ -463,7 +476,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
             ),
             if (field.suggestions case final suggestions?
                 when field.focusGroup.hasFocus)
-              FutureBuilder<List<SeattleLocation>>(
+              FutureBuilder<List<SeattleLocation>?>(
                 future: suggestions,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState != ConnectionState.done) {
@@ -472,13 +485,26 @@ class _LiveTripFormState extends State<_LiveTripForm> {
                       child: LinearProgressIndicator(),
                     );
                   }
-                  if (snapshot.hasError) {
-                    return const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text('Place search is unavailable. Try again.'),
+                  final options = snapshot.data;
+                  if (options == null) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text('Place search is unavailable.'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () {
+                            field.focus.requestFocus();
+                            _search(field, field.controller.text);
+                          },
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry place search'),
+                        ),
+                      ],
                     );
                   }
-                  final options = snapshot.data ?? const [];
                   if (options.isEmpty) {
                     return const Padding(
                       padding: EdgeInsets.only(top: 8),

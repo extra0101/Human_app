@@ -65,11 +65,26 @@ void main() {
     expect(addresses.search('University of Washington').first.id, 'uw');
   });
 
-  test('recognizes UW and SEA as stations with distinct labels', () {
-    expect(addresses.search('uw').single.id, 'uw');
+  test('offers campus destinations for UW and preserves station shortcuts', () {
+    for (final query in [
+      'uw',
+      'U.W.',
+      'UW campus',
+      'University of Washington',
+    ]) {
+      expect(addresses.search(query).map((place) => place.name), [
+        'University of Washington Station',
+        'Husky Stadium',
+        'Mechanical Engineering Building',
+      ]);
+    }
     expect(
-      addresses.search('UW').single.name,
+      addresses.search('UW Station').single.name,
       'University of Washington Station',
+    );
+    expect(
+      addresses.search('uw mech').single.name,
+      'Mechanical Engineering Building',
     );
     expect(addresses.search('sea').single.isTransitStop, isTrue);
     expect(addresses.search('Sea-Tac Airport').single.id, 'airport');
