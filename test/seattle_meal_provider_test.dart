@@ -98,7 +98,10 @@ void main() {
       final accessPath = addressTrip.legs.first.path;
       expect(accessPath.length, greaterThan(1));
       expect(
-        SeattleScheduledNetwork.distanceMetres(accessPath.first, address.location),
+        SeattleScheduledNetwork.distanceMetres(
+          accessPath.first,
+          address.location,
+        ),
         lessThan(130),
       );
 

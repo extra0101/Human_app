@@ -239,17 +239,18 @@ class _GeographicPainter extends CustomPainter {
         final outline = leg.kind == LegKind.bus
             ? busRouteOutline
             : railRouteOutline;
-        _circle(canvas, at, 8, outline, Colors.white);
+        _circle(canvas, at, 8, Colors.white, outline);
         canvas.drawCircle(at, 3.5, Paint()..color = outline);
         labeler.reserve(at, 10);
       }
     }
 
+    final first = plan.legs.firstOrNull;
+    final last = plan.legs.lastOrNull;
     final originPoint =
-        plan.originPoint ?? plan.legs.expand((leg) => leg.path).firstOrNull;
+        first?.boardPoint ?? first?.path.firstOrNull ?? plan.originPoint;
     final destinationPoint =
-        plan.destinationPoint ??
-        plan.legs.reversed.expand((leg) => leg.path.reversed).firstOrNull;
+        last?.exitPoint ?? last?.path.lastOrNull ?? plan.destinationPoint;
     for (final point in [originPoint, destinationPoint].whereType<GeoPoint>()) {
       final at = view.project(point);
       _circle(canvas, at, 7, plannerInk, Colors.white);

@@ -392,13 +392,19 @@ class _PlannerFlowState extends State<PlannerFlow> {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 4,
           children: [
-            Text('Leave ${tripTime(request.departure)}'),
+            Text(
+              'Leave ${tripTime(request.departure)}',
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
             if (normal != null)
               Text(
                 'Arrive ${tripTime(normal!.arrival)}',
-                style: Theme.of(context).textTheme.titleLarge,
+                style: Theme.of(context).textTheme.headlineMedium,
               ),
-            Text('Arrive by ${tripTime(request.deadline)}'),
+            Text(
+              'Arrive by ${tripTime(request.deadline)}',
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
             if (loadingNormal) const LinearProgressIndicator(),
             if (normalProblem != null) Text(normalProblem!),
           ],
