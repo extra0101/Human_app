@@ -20,13 +20,13 @@ class SeattleLocation {
 }
 
 class SeattleAddressSearch {
-  SeattleAddressSearch._(this._network, this._byHouse, this._venues);
+  SeattleAddressSearch._(this._stopIndex, this._byHouse, this._venues);
 
   static const assetPath = 'assets/service/seattle_addresses.json.gz';
 
   factory SeattleAddressSearch.fromJson(
     Map<String, dynamic> json, {
-    required SeattleScheduledNetwork network,
+    required SeattleStopIndex stopIndex,
     Iterable<SeattleLocation> places = const [],
   }) {
     final byHouse = <String, List<List<dynamic>>>{};
@@ -36,10 +36,10 @@ class SeattleAddressSearch {
       final house = _houseNumber(street);
       if (house != null) (byHouse[house] ??= []).add(row);
     }
-    return SeattleAddressSearch._(network, byHouse, List.of(places));
+    return SeattleAddressSearch._(stopIndex, byHouse, List.of(places));
   }
 
-  final SeattleScheduledNetwork _network;
+  final SeattleStopIndex _stopIndex;
   final Map<String, List<List<dynamic>>> _byHouse;
   final List<SeattleLocation> _venues;
   late final _namedPlaces = [
@@ -50,7 +50,7 @@ class SeattleAddressSearch {
   ];
   late final _stationAliases = {
     for (final (name, stopName, aliases) in _stationShortcuts)
-      if (_network.findStops(stopName, limit: 1).firstOrNull case final stop?)
+      if (_stopIndex.findStops(stopName, limit: 1).firstOrNull case final stop?)
         for (final alias in aliases)
           _nameKey(alias): _fromStop(stop, label: name),
   };
@@ -85,7 +85,7 @@ class SeattleAddressSearch {
     }
     if (!campusQuery && exact.isNotEmpty) return exact.take(limit).toList();
 
-    final stops = _network.findStops(typed, limit: limit).map(_fromStop);
+    final stops = _stopIndex.findStops(typed, limit: limit).map(_fromStop);
     final seen = <String>{};
     return [
       for (final place in [

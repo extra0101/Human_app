@@ -33,34 +33,38 @@ class SeattleMealProvider implements RouteProvider {
   SeattleMealProvider._();
   static final shared = SeattleMealProvider._();
   Future<PlanningRunner>? _worker;
-  Future<void>? _walkingReady;
+  Future<void>? _routingReady;
+
+  Uint8List _assetBytes(ByteData asset) =>
+      asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes);
 
   Future<PlanningRunner> _startWorker() async {
-    Uint8List assetBytes(ByteData asset) =>
-        asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes);
-    final (schedule, restaurants, addresses) = await (
-      rootBundle.load(SeattleScheduledNetwork.assetPath),
+    final (stops, restaurants, addresses) = await (
+      rootBundle.load(SeattleStopIndex.assetPath),
       rootBundle.load('assets/service/seattle_places.json.gz'),
       rootBundle.load(SeattleAddressSearch.assetPath),
     ).wait;
     return startPlanningWorker((
-      assetBytes(schedule),
-      assetBytes(restaurants),
-      assetBytes(addresses),
+      _assetBytes(stops),
+      _assetBytes(restaurants),
+      _assetBytes(addresses),
     ), _initializePlanner);
   }
 
-  Future<T> _send<T>(Object command) async {
+  Future<PlanningRunner> _runner() async {
     final startup = _worker ??= _startWorker();
-    late final PlanningRunner run;
     try {
-      run = await startup;
+      return await startup;
     } catch (_) {
       if (identical(_worker, startup)) _worker = null;
       throw const SeattlePlanningException(
         'Seattle trip data could not be opened.',
       );
     }
+  }
+
+  Future<T> _send<T>(Object command) async {
+    final run = await _runner();
     try {
       return await run(command) as T;
     } on TimeoutException {
@@ -73,30 +77,30 @@ class SeattleMealProvider implements RouteProvider {
   Future<List<SeattleLocation>> locationSuggestions(String query) =>
       _send(query);
 
-  Future<void> _loadWalkingNetwork() async {
-    final data = await rootBundle.load(SeattleWalkingNetwork.assetPath);
-    await _send<bool>(
-      _WalkingAsset(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-      ),
-    );
+  Future<void> _loadRoutingNetwork() async {
+    final (run, schedule, walking) = await (
+      _runner(),
+      rootBundle.load(SeattleScheduledNetwork.assetPath),
+      rootBundle.load(SeattleWalkingNetwork.assetPath),
+    ).wait;
+    await run(_RoutingAssets(_assetBytes(schedule), _assetBytes(walking)));
   }
 
-  Future<void> _ensureWalkingNetwork() async {
-    final loading = _walkingReady ??= _loadWalkingNetwork();
+  Future<void> _ensureRoutingNetwork() async {
+    final loading = _routingReady ??= _loadRoutingNetwork();
     try {
       await loading;
     } catch (_) {
-      if (identical(loading, _walkingReady)) _walkingReady = null;
+      if (identical(loading, _routingReady)) _routingReady = null;
       throw const SeattlePlanningException(
-        'The Seattle walking network could not be loaded. Try again or open the trip in Google Maps.',
+        'The Seattle routing data could not be loaded. Try again or open the trip in Google Maps.',
       );
     }
   }
 
   @override
   Future<TripPlan?> normal(TripRequest request) async {
-    await _ensureWalkingNetwork();
+    await _ensureRoutingNetwork();
     return _send(request);
   }
 
@@ -109,21 +113,22 @@ class SeattleMealProvider implements RouteProvider {
     MealFilters filters, {
     Iterable<String> excludedPlanIds = const [],
   }) async {
-    await _ensureWalkingNetwork();
+    await _ensureRoutingNetwork();
     return _send((request, filters, excludedPlanIds.toSet()));
   }
 }
 
-class _WalkingAsset {
-  const _WalkingAsset(this.bytes);
-  final Uint8List bytes;
+class _RoutingAssets {
+  const _RoutingAssets(this.schedule, this.walking);
+  final Uint8List schedule;
+  final Uint8List walking;
 }
 
 Future<PlanningCommand> _initializePlanner(PlanningAssets assets) async {
   try {
-    final (schedule, restaurantData, addressData) = assets;
+    final (stopData, restaurantData, addressData) = assets;
     if (kIsWeb) await Future<void>.delayed(Duration.zero);
-    final network = SeattleScheduledNetwork.fromGzipBytes(schedule);
+    final stopIndex = SeattleStopIndex.fromGzipBytes(stopData);
     final venues =
         (decodeSeattleAsset(restaurantData)['places'] as List<dynamic>)
             .cast<List<dynamic>>()
@@ -132,7 +137,7 @@ Future<PlanningCommand> _initializePlanner(PlanningAssets assets) async {
     if (kIsWeb) await Future<void>.delayed(Duration.zero);
     final locations = SeattleAddressSearch.fromJson(
       decodeSeattleAsset(addressData),
-      network: network,
+      stopIndex: stopIndex,
       places: venues.map(
         (venue) => SeattleLocation(
           id: 'venue:${venue.id}',
@@ -143,17 +148,21 @@ Future<PlanningCommand> _initializePlanner(PlanningAssets assets) async {
         ),
       ),
     );
-    final planner = _SeattlePlanner(network, locations, venues);
+    late _SeattlePlanner planner;
     return (command) {
       try {
-        if (command is _WalkingAsset) {
-          network.setWalkingNetwork(
-            SeattleWalkingNetwork.fromGzipBytes(command.bytes),
+        if (command is _RoutingAssets) {
+          final network = SeattleScheduledNetwork.fromGzipBytes(
+            command.schedule,
           );
+          network.setWalkingNetwork(
+            SeattleWalkingNetwork.fromGzipBytes(command.walking),
+          );
+          planner = _SeattlePlanner(network, locations, venues);
           return true;
         }
         return switch (command) {
-          String query => planner.locations.search(query),
+          String query => locations.search(query),
           TripRequest request => planner.normal(request),
           (TripRequest request, MealFilters filters, Set<String> excluded) =>
             planner.meals(request, filters, excluded),

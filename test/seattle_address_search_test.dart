@@ -29,7 +29,7 @@ void main() {
         ['85 PIKE ST', 'SEATTLE', '98101', 47.608328, -122.340815],
       ],
     },
-    network: network,
+    stopIndex: network.stopIndex,
     places: const [
       SeattleLocation(
         id: 'venue:99-ranch',

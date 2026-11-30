@@ -17,14 +17,19 @@
         inset: 0;
         display: grid;
         place-items: center;
+        pointer-events: none;
         font: 600 1.125rem system-ui, sans-serif;
       }
-      body:has(flutter-view) #loading { display: none; }
     </style>
   </head>
   <body>
     <div id="loading" role="status">Loading Eat Mode…</div>
     <noscript>Enable JavaScript to open Eat Mode.</noscript>
-    <script src="flutter_bootstrap.js" async></script>
+    <script>
+      window.addEventListener('flutter-first-frame', () => {
+        document.getElementById('loading')?.remove();
+      }, { once: true });
+      {{flutter_bootstrap_js}}
+    </script>
   </body>
 </html>

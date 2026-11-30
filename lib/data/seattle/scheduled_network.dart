@@ -19,10 +19,87 @@ class SeattleStop {
     this.fareZone,
   });
 
+  factory SeattleStop.fromRow(List<dynamic> row) => SeattleStop(
+    id: row[0] as String,
+    name: row[1] as String,
+    location: GeoPoint((row[2] as num).toDouble(), (row[3] as num).toDouble()),
+    fareZone: row.length > 4 ? row[4] as String? : null,
+  );
+
   final String id;
   final String name;
   final GeoPoint location;
   final String? fareZone;
+}
+
+class SeattleStopIndex {
+  SeattleStopIndex(this._stops)
+    : _searchNames = _stops.map((stop) => _normalize(stop.name)).toList();
+
+  factory SeattleStopIndex.fromGzipBytes(List<int> bytes) => SeattleStopIndex([
+    for (final row in (decodeSeattleAsset(bytes)['stops'] as List).cast<List>())
+      SeattleStop.fromRow(row),
+  ]);
+
+  static const assetPath = 'assets/service/seattle_stops.json.gz';
+
+  final List<SeattleStop> _stops;
+  final List<String> _searchNames;
+
+  List<SeattleStop> findStops(String query, {int limit = 10}) {
+    final needle = _normalize(query);
+    if (needle.isEmpty || limit <= 0) return const [];
+    final words = needle.split(' ');
+    final ranked = <(int, int)>[];
+    for (final (index, name) in _searchNames.indexed) {
+      final score = name == needle
+          ? 0
+          : name.startsWith(needle)
+          ? 1
+          : name.contains(needle)
+          ? 2
+          : words.every(name.contains)
+          ? 3
+          : -1;
+      if (score >= 0) ranked.add((index, score));
+    }
+    ranked.sort((a, b) {
+      final rank = a.$2.compareTo(b.$2);
+      if (rank != 0) return rank;
+      final nameSize = _searchNames[a.$1].length.compareTo(
+        _searchNames[b.$1].length,
+      );
+      return nameSize != 0 ? nameSize : a.$1.compareTo(b.$1);
+    });
+    final result = <SeattleStop>[];
+    for (final (index, _) in ranked) {
+      final stop = _stops[index];
+      if (result.any(
+        (item) =>
+            item.name == stop.name &&
+            SeattleScheduledNetwork.distanceMetres(
+                  item.location,
+                  stop.location,
+                ) <
+                250,
+      )) {
+        continue;
+      }
+      result.add(stop);
+      if (result.length == limit) break;
+    }
+    return result;
+  }
+
+  static String _normalize(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+      .replaceAll(RegExp(r'\bsea tac\b'), 'seatac')
+      .replaceAll(RegExp(r'\buniv\b'), 'university')
+      .replaceAll(RegExp(r'\bint l\b'), 'international')
+      .replaceAll(RegExp(r'\bstation\b'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
 }
 
 class ScheduledJourney {
@@ -57,7 +134,6 @@ class SeattleScheduledNetwork {
   }) : _services = services,
        _maxStopTime = maxStopTime,
        _callsByStop = List.generate(stops.length, (_) => []),
-       _searchNames = stops.map((stop) => _normalize(stop.name)).toList(),
        _byStopId = {for (final stop in stops) stop.id: stop} {
     for (final pattern in patterns) {
       for (var position = 0; position < pattern.stops.length - 1; position++) {
@@ -107,7 +183,7 @@ class SeattleScheduledNetwork {
   final int _maxStopTime;
   final List<Set<int>> _services;
   final List<List<(_Pattern, int)>> _callsByStop;
-  final List<String> _searchNames;
+  late final stopIndex = SeattleStopIndex(stops);
   final Map<String, SeattleStop> _byStopId;
   final _stopGrid = <(int, int), List<int>>{};
   final _transferCache = <int, Map<int, _WalkConnection>>{};
@@ -140,15 +216,7 @@ class SeattleScheduledNetwork {
     }
     final stops = [
       for (final row in (network['stops'] as List).cast<List>())
-        SeattleStop(
-          id: row[0] as String,
-          name: row[1] as String,
-          location: GeoPoint(
-            (row[2] as num).toDouble(),
-            (row[3] as num).toDouble(),
-          ),
-          fareZone: row.length > 4 ? row[4] as String? : null,
-        ),
+        SeattleStop.fromRow(row),
     ];
     final services = [
       for (final service in (network['services'] as List).cast<List>())
@@ -242,46 +310,8 @@ class SeattleScheduledNetwork {
 
   SeattleStop? findStopById(String id) => _byStopId[id];
 
-  List<SeattleStop> findStops(String query, {int limit = 10}) {
-    final needle = _normalize(query);
-    if (needle.isEmpty || limit <= 0) return const [];
-    final words = needle.split(' ');
-    final ranked = <(int, int)>[];
-    for (final (index, name) in _searchNames.indexed) {
-      final score = name == needle
-          ? 0
-          : name.startsWith(needle)
-          ? 1
-          : name.contains(needle)
-          ? 2
-          : words.every(name.contains)
-          ? 3
-          : -1;
-      if (score >= 0) ranked.add((index, score));
-    }
-    ranked.sort((a, b) {
-      final rank = a.$2.compareTo(b.$2);
-      if (rank != 0) return rank;
-      final nameSize = _searchNames[a.$1].length.compareTo(
-        _searchNames[b.$1].length,
-      );
-      return nameSize != 0 ? nameSize : a.$1.compareTo(b.$1);
-    });
-    final result = <SeattleStop>[];
-    for (final (index, _) in ranked) {
-      final stop = stops[index];
-      if (result.any(
-        (item) =>
-            item.name == stop.name &&
-            distanceMetres(item.location, stop.location) < 250,
-      )) {
-        continue;
-      }
-      result.add(stop);
-      if (result.length == limit) break;
-    }
-    return result;
-  }
+  List<SeattleStop> findStops(String query, {int limit = 10}) =>
+      stopIndex.findStops(query, limit: limit);
 
   List<SeattleStop> closestStops(
     GeoPoint point, {
@@ -623,16 +653,6 @@ class SeattleScheduledNetwork {
 
   static int _dateKey(DateTime day) =>
       day.year * 10000 + day.month * 100 + day.day;
-
-  static String _normalize(String value) => value
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
-      .replaceAll(RegExp(r'\bsea tac\b'), 'seatac')
-      .replaceAll(RegExp(r'\buniv\b'), 'university')
-      .replaceAll(RegExp(r'\bint l\b'), 'international')
-      .replaceAll(RegExp(r'\bstation\b'), ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
 }
 
 Map<String, dynamic> decodeSeattleAsset(List<int> bytes) =>

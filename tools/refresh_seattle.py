@@ -1,4 +1,4 @@
-"""Build the two Seattle data assets used by Human_app.
+"""Build the Seattle transit and venue data assets used by Human_app.
 
 The application reads the resulting files locally. This script is the only
 component that downloads the agency schedule and OpenStreetMap source snapshot.
@@ -438,6 +438,7 @@ def main():
         network["serviceStart"] = min(active_days)
         network["serviceEnd"] = max(active_days)
         save_asset(options.output_dir / "seattle.json.gz", {"network": network})
+        save_asset(options.output_dir / "seattle_stops.json.gz", {"stops": network["stops"]})
         print(f"{len(network['stops']):,} stops, {len(network['routes']):,} routes, "
               f"{len(network['trips']):,} trips, {network['serviceStart']}-{network['serviceEnd']}")
 

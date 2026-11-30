@@ -1,53 +1,83 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
-import '../../data/live/live_route_provider.dart';
-import '../../data/seattle/seattle_meal_provider.dart';
-import '../../domain/trip.dart';
-import '../study/study_screen.dart';
-import 'planner_flow.dart';
-import 'planner_forms.dart';
-import 'planner_links.dart';
+import '../../data/live/live_route_config.dart';
+import '../study/study_screen.dart' deferred as research show StudyScreen;
+import 'home_planning.dart' deferred as planning;
 
-class TripHome extends StatelessWidget {
+enum _HomeDestination { seattle, google, example, research }
+
+class TripHome extends StatefulWidget {
   const TripHome({super.key});
 
-  Future<void> _plan(BuildContext context, {bool useSeattle = true}) async {
-    final seattle = useSeattle ? SeattleMealProvider.shared : null;
-    final departure = DateTime.now().add(const Duration(minutes: 5));
-    final localStart = useSeattle ? inSeattleTime(departure) : departure;
-    final request = await editLiveTrip(
-      context,
-      TripRequest(
-        origin: '',
-        destination: '',
-        departure: localStart,
-        deadline: localStart.add(const Duration(hours: 3)),
-      ),
-      seattle: seattle,
-      directionsOnly: !useSeattle && !LiveRouteProvider.isConfigured,
-    );
-    if (request == null || !context.mounted) return;
-    if (!useSeattle && !LiveRouteProvider.isConfigured) {
-      await openExternal(
-        context,
-        tripDirections(request.origin, request.destination),
-      );
+  @override
+  State<TripHome> createState() => _TripHomeState();
+}
+
+class _TripHomeState extends State<TripHome> {
+  bool _loading = false;
+
+  Future<void> _open(_HomeDestination destination) async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      await Future.wait<void>([
+        planning.loadLibrary(),
+        if (destination == _HomeDestination.research) research.loadLibrary(),
+      ]);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open this screen. Try again.'),
+          ),
+        );
+      }
       return;
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => PlannerFlow(
-          initialRequest: request,
-          initialProvider: seattle ?? LiveRouteProvider(),
-        ),
-      ),
-    );
+    if (!mounted) return;
+    switch (destination) {
+      case _HomeDestination.seattle:
+      case _HomeDestination.google:
+        await planning.openTripForm(
+          context,
+          useSeattle: destination == _HomeDestination.seattle,
+        );
+      case _HomeDestination.example:
+        await Navigator.of(
+          context,
+        ).push<void>(MaterialPageRoute(builder: (_) => planning.PlannerFlow()));
+      case _HomeDestination.research:
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (context) => research.StudyScreen(
+              openTrial: (trial) => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => planning.PlannerFlow(trial: trial),
+                ),
+              ),
+            ),
+          ),
+        );
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Eat Mode')),
+    appBar: AppBar(
+      title: const Text('Eat Mode'),
+      bottom: _loading
+          ? const PreferredSize(
+              preferredSize: Size.fromHeight(2),
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                semanticsLabel: 'Opening screen',
+              ),
+            )
+          : null,
+    ),
     body: SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
@@ -81,7 +111,7 @@ class TripHome extends StatelessWidget {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(
-                        onPressed: () => _plan(context),
+                        onPressed: () => _open(_HomeDestination.seattle),
                         icon: const Icon(Icons.route_outlined),
                         label: const Text('Plan a trip'),
                       ),
@@ -91,10 +121,10 @@ class TripHome extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed: () => _plan(context, useSeattle: false),
+                onPressed: () => _open(_HomeDestination.google),
                 icon: const Icon(Icons.map_outlined),
                 label: Text(
-                  LiveRouteProvider.isConfigured
+                  hasLiveRouteProvider
                       ? 'Plan with Google Maps data'
                       : 'Open a trip in Google Maps',
                   textAlign: TextAlign.center,
@@ -104,23 +134,11 @@ class TripHome extends StatelessWidget {
               const Divider(),
               const SizedBox(height: 8),
               TextButton(
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const PlannerFlow()),
-                ),
+                onPressed: () => _open(_HomeDestination.example),
                 child: const Text('Part 3 example'),
               ),
               TextButton(
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (context) => StudyScreen(
-                      openTrial: (trial) => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => PlannerFlow(trial: trial),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                onPressed: () => _open(_HomeDestination.research),
                 child: const Text('Research tools'),
               ),
             ],

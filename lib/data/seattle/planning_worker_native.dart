@@ -22,10 +22,10 @@ Future<PlanningRunner> startPlanningWorker(
 ) async {
   final handshake = ReceivePort();
   try {
-    final (schedule, restaurants, addresses) = assets;
+    final (stops, restaurants, addresses) = assets;
     await Isolate.spawn(_start, (
       handshake.sendPort,
-      TransferableTypedData.fromList([schedule]),
+      TransferableTypedData.fromList([stops]),
       TransferableTypedData.fromList([restaurants]),
       TransferableTypedData.fromList([addresses]),
       initialize,
@@ -49,10 +49,10 @@ Future<PlanningRunner> startPlanningWorker(
 }
 
 Future<void> _start(_WorkerInit init) async {
-  final (reply, schedule, restaurants, addresses, initialize) = init;
+  final (reply, stops, restaurants, addresses, initialize) = init;
   try {
     final execute = await initialize((
-      schedule.materialize().asUint8List(),
+      stops.materialize().asUint8List(),
       restaurants.materialize().asUint8List(),
       addresses.materialize().asUint8List(),
     ));

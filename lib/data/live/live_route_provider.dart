@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../../domain/trip.dart';
 import '../seattle/dish_photos.dart';
+import 'live_route_config.dart';
 
 class LiveRouteException implements Exception {
   const LiveRouteException(this.message);
@@ -17,35 +18,15 @@ class LiveRouteException implements Exception {
 
 class LiveRouteProvider implements RouteProvider {
   LiveRouteProvider({Uri? baseUrl, String? accessToken, http.Client? client})
-    : _baseUrl = baseUrl ?? Uri.tryParse(_configuredBaseUrl),
-      _accessToken = accessToken ?? _configuredToken,
+    : _baseUrl = baseUrl ?? Uri.tryParse(liveRouteBaseUrl),
+      _accessToken = accessToken ?? liveRouteAccessToken,
       _client = client;
 
-  static const _configuredBaseUrl = String.fromEnvironment(
-    'HUMAN_LIVE_BASE_URL',
-  );
-  static const _configuredToken = String.fromEnvironment(
-    'HUMAN_LIVE_ACCESS_TOKEN',
-  );
-  static const _localHosts = {'localhost', '127.0.0.1', '::1', '10.0.2.2'};
-
-  static bool get isConfigured =>
-      _configuredToken.isNotEmpty &&
-      _validBaseUrl(Uri.tryParse(_configuredBaseUrl));
+  static bool get isConfigured => hasLiveRouteProvider;
 
   final Uri? _baseUrl;
   final String _accessToken;
   final http.Client? _client;
-
-  static bool _validBaseUrl(Uri? url) =>
-      url != null &&
-      url.hasAuthority &&
-      url.host.isNotEmpty &&
-      url.userInfo.isEmpty &&
-      !url.hasQuery &&
-      !url.hasFragment &&
-      (url.scheme == 'https' ||
-          (url.scheme == 'http' && _localHosts.contains(url.host)));
 
   @override
   Future<TripPlan?> normal(TripRequest request) async {
@@ -80,7 +61,9 @@ class LiveRouteProvider implements RouteProvider {
     Iterable<String> excludedPlanIds = const [],
   }) async {
     final baseUrl = _baseUrl;
-    if (baseUrl == null || !_validBaseUrl(baseUrl) || _accessToken.isEmpty) {
+    if (baseUrl == null ||
+        !isLiveRouteBaseUrl(baseUrl) ||
+        _accessToken.isEmpty) {
       throw const LiveRouteException(
         'Live trip planning is unavailable in this build.',
       );
