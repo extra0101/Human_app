@@ -126,7 +126,7 @@ class PlannerRouteMap extends StatelessWidget {
             children: [
               Positioned.fill(
                 child: Semantics(
-                  label: 'Route map. $summary',
+                  label: 'Route diagram. $summary',
                   image: true,
                   child: CustomPaint(
                     painter: _RoutePainter(
@@ -473,7 +473,25 @@ class _RoutePainter extends CustomPainter {
         mealAfterSegment >= 0 &&
         mealAfterSegment < paths.length &&
         paths[mealAfterSegment].isNotEmpty) {
-      _meal(canvas, paths[mealAfterSegment].last);
+      final meal = paths[mealAfterSegment].last;
+      if (isOverview && studyBackdrop) {
+        _number(canvas, meal, selectedNumber, plannerTeal, radius: 9);
+      } else {
+        _meal(canvas, meal);
+      }
+    }
+    if (isOverview && studyBackdrop) {
+      _drawAdaptiveOverviewLabels(canvas, paths);
+      _label(canvas, origin, const Offset(12, 112), 14, maxWidth: 130);
+      _label(
+        canvas,
+        destination,
+        const Offset(316, 112),
+        14,
+        align: TextAlign.right,
+        maxWidth: 130,
+      );
+      return;
     }
     _label(canvas, origin, const Offset(12, 10), 14, maxWidth: 304);
     _label(
@@ -484,6 +502,27 @@ class _RoutePainter extends CustomPainter {
       align: TextAlign.right,
       maxWidth: 304,
     );
+  }
+
+  void _drawAdaptiveOverviewLabels(Canvas canvas, List<List<Offset>> paths) {
+    for (final (index, path) in paths.indexed) {
+      final center = Offset.lerp(path.first, path.last, .5)!;
+      final above = index.isEven;
+      _label(
+        canvas,
+        '${segments[index].minutes} min',
+        Offset(center.dx, above ? 12 : 82),
+        17,
+        align: TextAlign.center,
+        maxWidth: 57,
+      );
+      _arrow(canvas, center.dx, above ? 34 : 78, center.dy + (above ? -5 : 5));
+    }
+    if (alternativeNumber case final number?) {
+      const pin = Offset(231, 104);
+      _stroke(canvas, const [Offset(239, 70), pin], _other, 1.4);
+      _number(canvas, pin, number, _other, radius: 8.5);
+    }
   }
 
   List<List<Offset>> _adaptivePaths(Rect plot) {
@@ -655,6 +694,7 @@ class _RoutePainter extends CustomPainter {
         style: TextStyle(
           color: color,
           fontSize: fontSize * math.min(textScale, maximumScale),
+          fontFamily: 'Roboto',
           fontWeight: FontWeight.w700,
         ),
       ),

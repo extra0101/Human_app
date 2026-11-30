@@ -23,6 +23,7 @@ class PlannerFlow extends StatefulWidget {
 class _PlannerFlowState extends State<PlannerFlow> {
   _Stage stage = _Stage.home;
   _Stage menuParent = _Stage.shortlist;
+  _Stage shortlistParent = _Stage.home;
   late final demo = DemoRouteProvider(
     caseLabel: widget.trial?.caseLabel ?? 'A',
   );
@@ -39,7 +40,6 @@ class _PlannerFlowState extends State<PlannerFlow> {
   bool afterLunch = false;
   bool isLive = false;
   bool loading = false;
-  bool studyAlert = false;
   int requestVersion = 0;
 
   bool get standard => widget.trial?.workflow == StudyWorkflow.standard;
@@ -58,7 +58,6 @@ class _PlannerFlowState extends State<PlannerFlow> {
       started = initial;
       selected = initial;
       stage = _Stage.confirmation;
-      studyAlert = true;
       disruption = trial!.disruption == StudyDisruption.restaurantClosure
           ? DemoDisruption.restaurantClosure
           : DemoDisruption.missedConnection;
@@ -73,14 +72,18 @@ class _PlannerFlowState extends State<PlannerFlow> {
       case _Stage.home:
         if (inStudy) Navigator.of(context).pop();
       case _Stage.shortlist:
-        _show(studyAlert ? _Stage.confirmation : _Stage.home);
+        _show(shortlistParent);
       case _Stage.menu:
         _show(menuParent);
       case _Stage.compare:
       case _Stage.preview:
         _show(_Stage.shortlist);
       case _Stage.confirmation:
-        _show(studyAlert || selected == null ? _Stage.home : _Stage.preview);
+        _show(
+          disruption != DemoDisruption.none || selected == null
+              ? _Stage.home
+              : _Stage.preview,
+        );
     }
   }
 
@@ -109,6 +112,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
   }
 
   Future<void> _openWorkflow() async {
+    shortlistParent = _Stage.home;
     widget.trial?.recordFirstAction(
       standard ? 'Restaurant search' : 'Eat Mode',
     );
@@ -268,8 +272,8 @@ class _PlannerFlowState extends State<PlannerFlow> {
     }
     setState(() {
       started = plan;
+      shortlistParent = _Stage.home;
       afterLunch = false;
-      studyAlert = false;
       disruption = DemoDisruption.none;
       stage = _Stage.confirmation;
     });
@@ -278,10 +282,10 @@ class _PlannerFlowState extends State<PlannerFlow> {
   void _restoreNormal() {
     setState(() {
       stage = _Stage.home;
+      shortlistParent = _Stage.home;
       started = null;
       selected = null;
       disruption = DemoDisruption.none;
-      studyAlert = false;
     });
     if (normal == null) _loadNormal();
   }
@@ -315,6 +319,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
       normal = null;
     }
     setState(() {
+      shortlistParent = _Stage.confirmation;
       disruption = closure
           ? DemoDisruption.restaurantClosure
           : DemoDisruption.missedConnection;
@@ -452,7 +457,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
         title: 'Restaurant search',
         onBack: _back,
         children: [
-          const _ModeLine(isLive: false),
+          _ModeLine(isLive: isLive),
           const SizedBox(height: 14),
           for (final plan in plans)
             Card(
@@ -504,13 +509,13 @@ class _PlannerFlowState extends State<PlannerFlow> {
   }
 
   Widget _confirmation() {
-    if (studyAlert && stage == _Stage.confirmation) {
+    if (disruption != DemoDisruption.none) {
       final closure = disruption == DemoDisruption.restaurantClosure;
       return _InfoPage(
         title: 'Trip alert',
         onBack: _back,
         children: [
-          const _ModeLine(isLive: false),
+          _ModeLine(isLive: isLive),
           const SizedBox(height: 16),
           Text(
             closure ? 'Restaurant closed' : 'Missed connection',

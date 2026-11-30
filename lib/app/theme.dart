@@ -12,11 +12,19 @@ ThemeData eatModeTheme() {
     primary: teal,
     onSurface: ink,
   );
-  final base = ThemeData(colorScheme: colors, scaffoldBackgroundColor: surface);
+  final base = ThemeData(
+    colorScheme: colors,
+    scaffoldBackgroundColor: surface,
+    fontFamily: 'Roboto',
+  );
   final largeButton = ButtonStyle(
     minimumSize: const WidgetStatePropertyAll(Size(0, 52)),
     textStyle: const WidgetStatePropertyAll(
-      TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+      TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 17,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     shape: WidgetStatePropertyAll(
       RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -29,29 +37,32 @@ ThemeData eatModeTheme() {
       surfaceTintColor: Colors.transparent,
       titleTextStyle: TextStyle(
         color: ink,
+        fontFamily: 'Roboto',
         fontSize: 23,
         fontWeight: FontWeight.w800,
       ),
     ),
-    textTheme: base.textTheme.copyWith(
-      headlineMedium: const TextStyle(
-        fontSize: 30,
-        fontWeight: FontWeight.w800,
-        color: ink,
-      ),
-      titleLarge: const TextStyle(
-        fontSize: 22,
-        fontWeight: FontWeight.w800,
-        color: ink,
-      ),
-      titleMedium: const TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.w700,
-        color: ink,
-      ),
-      bodyLarge: const TextStyle(fontSize: 18, height: 1.32, color: ink),
-      bodyMedium: const TextStyle(fontSize: 16, height: 1.35, color: ink),
-    ),
+    textTheme: base.textTheme
+        .copyWith(
+          headlineMedium: const TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w800,
+            color: ink,
+          ),
+          titleLarge: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            color: ink,
+          ),
+          titleMedium: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: ink,
+          ),
+          bodyLarge: const TextStyle(fontSize: 18, height: 1.32, color: ink),
+          bodyMedium: const TextStyle(fontSize: 16, height: 1.35, color: ink),
+        )
+        .apply(fontFamily: 'Roboto'),
     filledButtonTheme: FilledButtonThemeData(style: largeButton),
     outlinedButtonTheme: OutlinedButtonThemeData(style: largeButton),
     inputDecorationTheme: InputDecorationTheme(

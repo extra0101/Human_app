@@ -128,7 +128,7 @@ class TripPreviewScreen extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 10),
-        _LegDetails(plan: plan, expanded: plan.isLive),
+        _LegDetails(plan: plan, expanded: plan.isLive || plan.id != 'xian'),
       ],
     ),
     bottomNavigationBar: _ActionBar(
@@ -196,7 +196,11 @@ AppBar _appBar(String title, VoidCallback onBack) => AppBar(
   leading: BackButton(onPressed: onBack),
   title: Text(
     title,
-    style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
+    style: const TextStyle(
+      fontFamily: 'Roboto',
+      fontSize: 23,
+      fontWeight: FontWeight.w800,
+    ),
   ),
 );
 
@@ -226,7 +230,11 @@ final _primaryStyle = FilledButton.styleFrom(
   minimumSize: const Size(0, 54),
   backgroundColor: plannerTeal,
   foregroundColor: Colors.white,
-  textStyle: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+  textStyle: const TextStyle(
+    fontFamily: 'Roboto',
+    fontSize: 19,
+    fontWeight: FontWeight.w800,
+  ),
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
 );
 
@@ -236,13 +244,21 @@ final _secondaryStyle = OutlinedButton.styleFrom(
   foregroundColor: plannerTeal,
   side: const BorderSide(color: plannerBorder),
   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-  textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+  textStyle: const TextStyle(
+    fontFamily: 'Roboto',
+    fontSize: 17,
+    fontWeight: FontWeight.w800,
+  ),
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
 );
 
 final _textButtonStyle = TextButton.styleFrom(
   foregroundColor: plannerTeal,
-  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+  textStyle: const TextStyle(
+    fontFamily: 'Roboto',
+    fontSize: 16,
+    fontWeight: FontWeight.w700,
+  ),
   minimumSize: const Size(48, 48),
 );
 

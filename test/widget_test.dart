@@ -3,6 +3,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:human_app/main.dart';
 
 void main() {
+  testWidgets('keeps trip controls visible with large text on a narrow phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(const HumanApp());
+    await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Eat Mode'), 180);
+    await tester.tap(find.text('Eat Mode'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Preview trip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Normal route').hitTestable(), findsOneWidget);
+    expect(find.text('Start').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('plans a meal, restores filters and recovers from a closure', (
     tester,
   ) async {
