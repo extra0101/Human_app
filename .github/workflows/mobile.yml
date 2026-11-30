@@ -1,4 +1,4 @@
-name: Mobile builds
+name: App builds
 
 on:
   push:
@@ -54,4 +54,21 @@ jobs:
         with:
           name: Human_app-ios-simulator
           path: Human_app-ios-simulator.zip
+          if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.4'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release --no-web-resources-cdn --pwa-strategy=none
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Human_app-web
+          path: build/web/
           if-no-files-found: error

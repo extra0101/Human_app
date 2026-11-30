@@ -1,9 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
-import 'dart:typed_data';
+import 'dart:typed_data' show Int32List;
 
+import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:timezone/data/latest_10y.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
@@ -111,18 +111,14 @@ class SeattleScheduledNetwork {
 
   static Future<SeattleScheduledNetwork> load({AssetBundle? bundle}) async {
     final data = await (bundle ?? rootBundle).load(assetPath);
-    return _decodeInIsolate(
+    return compute(
+      fromGzipBytes,
       data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
     );
   }
 
-  static Future<SeattleScheduledNetwork> _decodeInIsolate(Uint8List bytes) =>
-      Isolate.run(() => fromGzipBytes(bytes));
-
   static SeattleScheduledNetwork fromGzipBytes(List<int> bytes) =>
-      SeattleScheduledNetwork.fromJson(
-        jsonDecode(utf8.decode(gzip.decode(bytes))) as Map<String, dynamic>,
-      );
+      SeattleScheduledNetwork.fromJson(decodeSeattleAsset(bytes));
 
   factory SeattleScheduledNetwork.fromJson(Map<String, dynamic> json) {
     final network = (json['network'] as Map<String, dynamic>?) ?? json;
@@ -568,6 +564,12 @@ class SeattleScheduledNetwork {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 }
+
+Map<String, dynamic> decodeSeattleAsset(List<int> bytes) =>
+    jsonDecode(
+          utf8.decode(const GZipDecoder().decodeBytes(bytes, verify: true)),
+        )
+        as Map<String, dynamic>;
 
 class _Service {
   const _Service({

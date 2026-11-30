@@ -195,15 +195,20 @@ class GoogleDishImage extends StatefulWidget {
 }
 
 class _GoogleDishImageState extends State<GoogleDishImage> {
-  late NetworkImage image = NetworkImage(widget.uri.toString());
+  late NetworkImage image = _photoImage(widget.uri);
   bool notified = false;
+
+  NetworkImage _photoImage(Uri uri) => NetworkImage(
+    uri.toString(),
+    webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+  );
 
   @override
   void didUpdateWidget(covariant GoogleDishImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.uri == widget.uri) return;
     unawaited(image.evict());
-    image = NetworkImage(widget.uri.toString());
+    image = _photoImage(widget.uri);
     notified = false;
   }
 

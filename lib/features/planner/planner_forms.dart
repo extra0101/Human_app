@@ -171,6 +171,7 @@ class _TripEndpoint {
 
   final TextEditingController controller;
   final FocusNode focus = FocusNode();
+  final FocusNode focusGroup = FocusNode();
   SeattleLocation? selected;
   Future<List<SeattleLocation>>? suggestions;
   Timer? debounce;
@@ -180,6 +181,7 @@ class _TripEndpoint {
     debounce?.cancel();
     controller.dispose();
     focus.dispose();
+    focusGroup.dispose();
   }
 }
 
@@ -195,6 +197,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     widget.initial.destinationId,
     widget.initial.destinationPoint,
   );
+  final FocusNode submitFocus = FocusNode();
   late DateTime departure = widget.initial.departure;
   late DateTime deadline = widget.initial.deadline;
   bool invalidTimes = false;
@@ -202,20 +205,10 @@ class _LiveTripFormState extends State<_LiveTripForm> {
   int inputRevision = 0;
 
   @override
-  void initState() {
-    super.initState();
-    origin.focus.addListener(_refreshFocus);
-    destination.focus.addListener(_refreshFocus);
-  }
-
-  void _refreshFocus() => setState(() {});
-
-  @override
   void dispose() {
-    origin.focus.removeListener(_refreshFocus);
-    destination.focus.removeListener(_refreshFocus);
     origin.dispose();
     destination.dispose();
+    submitFocus.dispose();
     super.dispose();
   }
 
@@ -233,7 +226,10 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     if (provider == null || query.length < 2) return;
     field.debounce = Timer(const Duration(milliseconds: 140), () {
       if (!mounted || field.controller.text.trim() != query) return;
-      setState(() => field.suggestions = provider.locationSuggestions(query));
+      final suggestions = provider.locationSuggestions(query);
+      setState(() {
+        field.suggestions = suggestions;
+      });
     });
   }
 
@@ -260,7 +256,9 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     field.debounce?.cancel();
     final query = field.controller.text.trim();
     final future = field.suggestions ?? provider.locationSuggestions(query);
-    setState(() => field.suggestions = future);
+    setState(() {
+      field.suggestions = future;
+    });
     try {
       final options = await future;
       if (!mounted || revision != inputRevision) return false;
@@ -378,6 +376,35 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     );
   }
 
+  Future<void> _submitEndpoint(_TripEndpoint field) async {
+    if (field == destination) {
+      await _apply();
+      return;
+    }
+    if (resolving) return;
+    if (field.controller.text.trim().length < 2) {
+      destination.focus.requestFocus();
+      return;
+    }
+    final revision = inputRevision;
+    final resolved = await _resolve(field, revision);
+    if (mounted &&
+        resolved &&
+        revision == inputRevision &&
+        field.focus.hasFocus) {
+      destination.focus.requestFocus();
+    }
+  }
+
+  void _chooseSuggestion(_TripEndpoint field, SeattleLocation option) {
+    final keyboardSelection =
+        field.focusGroup.hasFocus && !field.focus.hasFocus;
+    _select(field, option);
+    if (keyboardSelection) {
+      (field == origin ? destination.focus : submitFocus).requestFocus();
+    }
+  }
+
   Widget _locationField(
     _TripEndpoint field, {
     required String label,
@@ -385,88 +412,103 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     required IconData icon,
     required TextInputAction action,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextFormField(
-          controller: field.controller,
-          focusNode: field.focus,
-          autofocus: identical(field, origin) && field.controller.text.isEmpty,
-          keyboardType: TextInputType.streetAddress,
-          stylusHandwritingEnabled: false,
-          autocorrect: false,
-          textCapitalization: TextCapitalization.words,
-          textInputAction: action,
-          decoration: InputDecoration(
-            labelText: label,
-            hintText: example,
-            prefixIcon: Icon(icon, color: field.selected == null ? null : teal),
-            suffixIcon: field.controller.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: identical(field, origin)
-                        ? 'Clear starting point'
-                        : 'Clear destination',
-                    onPressed: () {
-                      field.controller.clear();
-                      _search(field, '');
-                      field.focus.requestFocus();
-                    },
-                    icon: const Icon(Icons.close),
-                  ),
-            errorText: field.error,
-            errorMaxLines: 3,
-          ),
-          onChanged: (text) => _search(field, text),
-          validator: (value) => (value?.trim().length ?? 0) < 2
-              ? 'Enter an address or place.'
-              : null,
-        ),
-        if (field.suggestions case final suggestions? when field.focus.hasFocus)
-          FutureBuilder<List<SeattleLocation>>(
-            future: suggestions,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: LinearProgressIndicator(),
-                );
-              }
-              if (snapshot.hasError) {
-                return const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text('Place search is unavailable. Try again.'),
-                );
-              }
-              final options = snapshot.data ?? const [];
-              if (options.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                    'No Seattle-area match. Try a street address or open the trip in Google Maps.',
-                  ),
-                );
-              }
-              return Column(
-                children: [
-                  for (final option in options.take(5))
-                    ListTile(
-                      leading: Icon(
-                        option.isTransitStop
-                            ? Icons.directions_transit
-                            : Icons.location_on_outlined,
+    return Focus(
+      focusNode: field.focusGroup,
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (_) => setState(() {}),
+      child: TextFieldTapRegion(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              controller: field.controller,
+              focusNode: field.focus,
+              autofocus:
+                  identical(field, origin) && field.controller.text.isEmpty,
+              keyboardType: TextInputType.streetAddress,
+              stylusHandwritingEnabled: false,
+              autocorrect: false,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: action,
+              decoration: InputDecoration(
+                labelText: label,
+                hintText: example,
+                prefixIcon: Icon(
+                  icon,
+                  color: field.selected == null ? null : teal,
+                ),
+                suffixIcon: field.controller.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: identical(field, origin)
+                            ? 'Clear starting point'
+                            : 'Clear destination',
+                        onPressed: () {
+                          field.controller.clear();
+                          _search(field, '');
+                          field.focus.requestFocus();
+                        },
+                        icon: const Icon(Icons.close),
                       ),
-                      title: Text(option.name),
-                      subtitle: option.secondaryText == null
-                          ? null
-                          : Text(option.secondaryText!),
-                      onTap: () => _select(field, option),
-                    ),
-                ],
-              );
-            },
-          ),
-      ],
+                errorText: field.error,
+                errorMaxLines: 3,
+              ),
+              onChanged: (text) => _search(field, text),
+              onEditingComplete: field.controller.clearComposing,
+              onFieldSubmitted: (_) => _submitEndpoint(field),
+              validator: (value) => (value?.trim().length ?? 0) < 2
+                  ? 'Enter an address or place.'
+                  : null,
+            ),
+            if (field.suggestions case final suggestions?
+                when field.focusGroup.hasFocus)
+              FutureBuilder<List<SeattleLocation>>(
+                future: suggestions,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: LinearProgressIndicator(),
+                    );
+                  }
+                  if (snapshot.hasError) {
+                    return const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('Place search is unavailable. Try again.'),
+                    );
+                  }
+                  final options = snapshot.data ?? const [];
+                  if (options.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'No Seattle-area match. Try a street address or open the trip in Google Maps.',
+                      ),
+                    );
+                  }
+                  return Column(
+                    children: [
+                      for (final option in options.take(5))
+                        ListTile(
+                          leading: Icon(
+                            option.isTransitStop
+                                ? Icons.directions_transit
+                                : Icons.location_on_outlined,
+                          ),
+                          title: Text(option.name),
+                          subtitle: option.secondaryText == null
+                              ? null
+                              : Text(option.secondaryText!),
+                          onTap: () => _chooseSuggestion(field, option),
+                        ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -478,87 +520,91 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     body: SafeArea(
       child: Form(
         key: form,
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          children: [
-            Text(
-              'Plan a transit trip',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-            const SizedBox(height: 18),
-            _locationField(
-              origin,
-              label: 'Starting address or place',
-              example: 'e.g. UW Stadium or 400 Broad St',
-              icon: Icons.trip_origin,
-              action: TextInputAction.next,
-            ),
-            const SizedBox(height: 14),
-            _locationField(
-              destination,
-              label: 'Destination address or place',
-              example: 'e.g. UW Mechanical Building',
-              icon: Icons.flag_outlined,
-              action: TextInputAction.done,
-            ),
-            const SizedBox(height: 14),
-            if (widget.seattle != null)
-              const Text('All times are Pacific Time.'),
-            if (widget.directionsOnly)
-              const Text('Google Maps calculates directions when it opens.')
-            else ...[
-              Card(
-                color: mint,
-                child: ListTile(
-                  leading: const Icon(Icons.schedule),
-                  title: const Text('Leave'),
-                  subtitle: Text(_when(departure)),
-                  onTap: resolving ? null : () => _choose(false),
-                ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Plan a transit trip',
+                style: Theme.of(context).textTheme.headlineMedium,
               ),
-              Card(
-                color: mint,
-                child: ListTile(
-                  leading: const Icon(Icons.flag_outlined),
-                  title: const Text('Arrive by'),
-                  subtitle: Text(_when(deadline)),
-                  onTap: resolving ? null : () => _choose(true),
-                ),
+              const SizedBox(height: 18),
+              _locationField(
+                origin,
+                label: 'Starting address or place',
+                example: 'e.g. UW Stadium or 400 Broad St',
+                icon: Icons.trip_origin,
+                action: TextInputAction.next,
               ),
-              if (invalidTimes)
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text(
-                    'Choose a future departure and a later arrival limit.',
+              const SizedBox(height: 14),
+              _locationField(
+                destination,
+                label: 'Destination address or place',
+                example: 'e.g. UW Mechanical Building',
+                icon: Icons.flag_outlined,
+                action: TextInputAction.done,
+              ),
+              const SizedBox(height: 14),
+              if (widget.seattle != null)
+                const Text('All times are Pacific Time.'),
+              if (widget.directionsOnly)
+                const Text('Google Maps calculates directions when it opens.')
+              else ...[
+                Card(
+                  color: mint,
+                  child: ListTile(
+                    leading: const Icon(Icons.schedule),
+                    title: const Text('Leave'),
+                    subtitle: Text(_when(departure)),
+                    onTap: resolving ? null : () => _choose(false),
                   ),
                 ),
-            ],
-            const SizedBox(height: 18),
-            FilledButton(
-              onPressed: resolving ? null : _apply,
-              child: Text(
-                resolving
-                    ? 'Finding places…'
-                    : widget.directionsOnly
-                    ? 'Open Google Maps'
-                    : 'Use this trip',
-              ),
-            ),
-            if (widget.seattle != null) ...[
-              TextButton.icon(
-                onPressed: _openMaps,
-                icon: const Icon(Icons.map_outlined),
-                label: const Text('Open this trip in Google Maps'),
-              ),
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
+                Card(
+                  color: mint,
+                  child: ListTile(
+                    leading: const Icon(Icons.flag_outlined),
+                    title: const Text('Arrive by'),
+                    subtitle: Text(_when(deadline)),
+                    onTap: resolving ? null : () => _choose(true),
+                  ),
+                ),
+                if (invalidTimes)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text(
+                      'Choose a future departure and a later arrival limit.',
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 18),
+              FilledButton(
+                focusNode: submitFocus,
+                onPressed: resolving ? null : _apply,
                 child: Text(
-                  'Address data provided by permission of King County.',
+                  resolving
+                      ? 'Finding places…'
+                      : widget.directionsOnly
+                      ? 'Open Google Maps'
+                      : 'Use this trip',
                 ),
               ),
+              if (widget.seattle != null) ...[
+                TextButton.icon(
+                  onPressed: _openMaps,
+                  icon: const Icon(Icons.map_outlined),
+                  label: const Text('Open this trip in Google Maps'),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    'Address data provided by permission of King County.',
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     ),

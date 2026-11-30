@@ -194,6 +194,7 @@ class RestaurantPhoto extends StatelessWidget {
         url,
         fit: BoxFit.cover,
         excludeFromSemantics: true,
+        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
         errorBuilder: (context, error, stack) => placeholder,
       );
     } else {

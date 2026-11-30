@@ -1,12 +1,13 @@
-import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import '../../domain/trip.dart';
 import 'address_search.dart';
+import 'planning_worker.dart'
+    if (dart.library.io) 'planning_worker_native.dart';
 import 'scheduled_network.dart';
 
 const metroNotice =
@@ -29,58 +30,40 @@ class SeattlePlanningException implements Exception {
 class SeattleMealProvider implements RouteProvider {
   SeattleMealProvider._();
   static final shared = SeattleMealProvider._();
-  Future<SendPort>? _worker;
+  Future<PlanningRunner>? _worker;
 
-  Future<SendPort> _startWorker() async {
-    final schedule = await rootBundle.load('assets/service/seattle.json.gz');
-    final restaurants = await rootBundle.load(
-      'assets/service/seattle_places.json.gz',
-    );
-    final addresses = await rootBundle.load(
-      'assets/service/seattle_addresses.json.gz',
-    );
-    final handshake = ReceivePort();
-    try {
-      await Isolate.spawn(_startSeattlePlanner, (
-        handshake.sendPort,
-        _transferAsset(schedule),
-        _transferAsset(restaurants),
-        _transferAsset(addresses),
-      ));
-      final reply = await handshake.first.timeout(const Duration(seconds: 30));
-      if (reply is SendPort) return reply;
-      throw SeattlePlanningException(reply as String);
-    } finally {
-      handshake.close();
-    }
+  Future<PlanningRunner> _startWorker() async {
+    Uint8List assetBytes(ByteData asset) =>
+        asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes);
+    final (schedule, restaurants, addresses) = await (
+      rootBundle.load(SeattleScheduledNetwork.assetPath),
+      rootBundle.load('assets/service/seattle_places.json.gz'),
+      rootBundle.load(SeattleAddressSearch.assetPath),
+    ).wait;
+    return startPlanningWorker((
+      assetBytes(schedule),
+      assetBytes(restaurants),
+      assetBytes(addresses),
+    ), _initializePlanner);
   }
 
-  static TransferableTypedData _transferAsset(ByteData asset) =>
-      TransferableTypedData.fromList([
-        asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes),
-      ]);
-
   Future<T> _send<T>(Object command) async {
-    late final SendPort worker;
+    final startup = _worker ??= _startWorker();
+    late final PlanningRunner run;
     try {
-      worker = await (_worker ??= _startWorker());
-    } on Exception {
-      _worker = null;
-      rethrow;
-    }
-    final response = ReceivePort();
-    try {
-      worker.send((response.sendPort, command));
-      final reply = await response.first.timeout(
-        const Duration(seconds: 30),
-        onTimeout: () => const SeattlePlanningException(
-          'Trip planning timed out. Try again.',
-        ),
+      run = await startup;
+    } catch (_) {
+      if (identical(_worker, startup)) _worker = null;
+      throw const SeattlePlanningException(
+        'Seattle trip data could not be opened.',
       );
-      if (reply is Exception) throw reply;
-      return reply as T;
-    } finally {
-      response.close();
+    }
+    try {
+      return await run(command) as T;
+    } on TimeoutException {
+      throw const SeattlePlanningException(
+        'Trip planning timed out. Try again.',
+      );
     }
   }
 
@@ -101,28 +84,19 @@ class SeattleMealProvider implements RouteProvider {
   }) => _send((request, filters, excludedPlanIds.toSet()));
 }
 
-void _startSeattlePlanner(
-  (
-    SendPort,
-    TransferableTypedData,
-    TransferableTypedData,
-    TransferableTypedData,
-  )
-  init,
-) {
+Future<PlanningCommand> _initializePlanner(PlanningAssets assets) async {
   try {
-    Map<String, dynamic> decode(TransferableTypedData data) =>
-        jsonDecode(utf8.decode(gzip.decode(data.materialize().asUint8List())))
-            as Map<String, dynamic>;
-    final network = SeattleScheduledNetwork.fromJson(
-      decode(init.$2)['network'] as Map<String, dynamic>,
-    );
-    final venues = (decode(init.$3)['places'] as List<dynamic>)
-        .cast<List<dynamic>>()
-        .map(_Venue.fromJson)
-        .toList(growable: false);
+    final (schedule, restaurantData, addressData) = assets;
+    if (kIsWeb) await Future<void>.delayed(Duration.zero);
+    final network = SeattleScheduledNetwork.fromGzipBytes(schedule);
+    final venues =
+        (decodeSeattleAsset(restaurantData)['places'] as List<dynamic>)
+            .cast<List<dynamic>>()
+            .map(_Venue.fromJson)
+            .toList(growable: false);
+    if (kIsWeb) await Future<void>.delayed(Duration.zero);
     final locations = SeattleAddressSearch.fromJson(
-      decode(init.$4),
+      decodeSeattleAsset(addressData),
       network: network,
       places: venues.map(
         (venue) => SeattleLocation(
@@ -135,30 +109,27 @@ void _startSeattlePlanner(
       ),
     );
     final planner = _SeattlePlanner(network, locations, venues);
-    final queue = ReceivePort();
-    init.$1.send(queue.sendPort);
-    queue.listen((message) {
-      final (reply, command) = message as (SendPort, Object);
+    return (command) {
       try {
-        reply.send(switch (command) {
+        return switch (command) {
           String query => planner.locations.search(query),
           TripRequest request => planner.normal(request),
           (TripRequest request, MealFilters filters, Set<String> excluded) =>
             planner.meals(request, filters, excluded),
           _ => throw ArgumentError('Unsupported planning request'),
-        });
-      } on SeattlePlanningException catch (error) {
-        reply.send(error);
+        };
+      } on SeattlePlanningException {
+        rethrow;
       } catch (_) {
-        reply.send(
-          const SeattlePlanningException(
-            'Seattle transit data could not be read.',
-          ),
+        throw const SeattlePlanningException(
+          'Seattle transit data could not be read.',
         );
       }
-    });
+    };
   } catch (_) {
-    init.$1.send('Seattle trip data could not be opened.');
+    throw const SeattlePlanningException(
+      'Seattle trip data could not be opened.',
+    );
   }
 }
 

@@ -520,7 +520,7 @@ class _StudyScreenState extends State<StudyScreen> {
         controlAffinity: ListTileControlAffinity.leading,
         title: const Text('Participant opted in to local logging'),
         subtitle: const Text(
-          'Saves study responses on this phone for manual export.',
+          'Saves study responses on this device for manual export.',
         ),
       ),
       _button('Prepare session', _assign),

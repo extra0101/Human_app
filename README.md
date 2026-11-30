@@ -1,6 +1,6 @@
 # Human_app
 
-Eat Mode is a transit trip planner for Android and iOS. It finds meal stops that fit a Seattle-area trip and also includes the Part 3 research scenario.
+Eat Mode is a transit trip planner for the web, Android, and iOS. It finds meal stops that fit a Seattle-area trip and also includes the Part 3 research scenario.
 
 ## Plan a real trip
 
@@ -23,7 +23,23 @@ Choose **Part 3 example** for the original Sea-Tac to Shoreline scenario. The tw
 
 ## Run or build
 
-Use Flutter 3.38.4 and Dart 3.10.3 with an Android SDK, or macOS with Xcode for iOS.
+Use Flutter 3.38.4 and Dart 3.10.3. Run the web app in Chrome or use `-d edge` on Windows.
+
+```sh
+flutter pub get
+flutter run -d chrome
+```
+
+For a web release, build and serve the entire `build/web/` directory over HTTP. For example, run the following from the repository root and open `http://127.0.0.1:8788/` in your browser.
+
+```sh
+flutter build web --release --no-web-resources-cdn --pwa-strategy=none
+python -m http.server 8788 --bind 127.0.0.1 --directory build/web
+```
+
+To host under a subpath, add `--base-href /your-subpath/` to the build. The web release can use bundled Seattle route data and the Part 3 example with no API credentials. Research records stay in storage for the browser profile and site origin that collected them.
+
+For native development, install the Android SDK or use a Mac with Xcode for iOS.
 
 ```sh
 flutter pub get
@@ -37,7 +53,7 @@ flutter run -d YOUR_DEVICE_ID
 | iPhone Simulator | `flutter build ios --simulator --debug` |
 | Physical iPhone | Open `ios/Runner.xcworkspace` and select a signing team. Use `flutter build ipa` for signed distribution. |
 
-GitHub Actions verifies both platforms and uploads an Android APK and iOS Simulator archive. The test APK uses a development signing key. To use the iOS archive, unpack it on a Mac, boot an iPhone Simulator, then run `xcrun simctl install booted Runner.app` and `xcrun simctl launch booted app.humanstudy.humanApp`.
+GitHub Actions packages `Human_app-web`, `Human_app-android`, and `Human_app-ios-simulator`. Extract the web artifact to a directory and serve it over HTTP as above. The test APK uses a development signing key. To use the iOS archive, unpack it on a Mac, boot an iPhone Simulator, then run `xcrun simctl install booted Runner.app` and `xcrun simctl launch booted app.humanstudy.humanApp`.
 
 ## Project layout
 
@@ -49,8 +65,8 @@ GitHub Actions verifies both platforms and uploads an Android APK and iOS Simula
 | `lib/features/planner/` | Trip entry, shortlist, preview, confirmation |
 | `lib/features/study/` | Study assignments, timers, surveys and local records |
 | `assets/service/`, `tools/` | Source notices, bundled data and refresh tools |
-| `android/`, `ios/` | Platform projects |
-| `test/`, `.github/workflows/` | Tests and mobile packaging |
+| `android/`, `ios/`, `web/` | Platform projects |
+| `test/`, `.github/workflows/` | Tests and release packaging |
 
 ```sh
 flutter analyze

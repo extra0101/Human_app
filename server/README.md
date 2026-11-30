@@ -1,6 +1,6 @@
 # Google Maps trip service
 
-Android and iOS builds can use this optional service to fetch transit routes and nearby restaurants inside Eat Mode. The app sends the chosen places, times, and meal limits to the service. The service holds requests and results in memory for the duration of each request. The app can also hand off directions and place searches to Google Maps using [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started), which require no API key.
+Eat Mode can use this optional service to fetch transit routes and nearby restaurants. The app sends the chosen places, times, and meal limits to the service. The service holds requests and results in memory for the duration of each request. The app can also hand off directions and place searches to Google Maps using [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started), which require no API key.
 
 ## Google Maps credentials
 
@@ -16,12 +16,13 @@ For a prototype, eligible personal Google accounts can use a [Maps Demo Key](htt
    | `HUMAN_ENABLE_GOOGLE_PHOTOS` | Set to `1` to enable Google Maps photo selection |
    | `GOOGLE_PLACES_PHOTOS_API_KEY` | Server-side key for Places API (New) photos, with `GOOGLE_MAPS_API_KEY` as the fallback |
    | `HUMAN_LIVE_ACCESS_TOKEN` | Revocable cohort token of at least 16 bytes |
+   | `HUMAN_LIVE_WEB_ORIGIN` | Exact web app origin for cross-origin requests, such as `https://eat.example` |
    | `HOST` | Listen address, defaults to `127.0.0.1` |
    | `PORT` | Listen port, defaults to `8787` |
    | `HUMAN_LIVE_REQUESTS_PER_MINUTE` | Shared plan and photo request limit, defaults to `20` |
 
-2. At the repository root, run `node server/main.mjs`. Check `GET http://127.0.0.1:8787/health` for `{"status":"ok"}`. Use an HTTPS reverse proxy for access from phones. The initial health check verifies the local service process. Use an authenticated route request to check the Google credentials.
-3. Start or build Flutter with `--dart-define=HUMAN_LIVE_BASE_URL=https://your-host.example` and `--dart-define=HUMAN_LIVE_ACCESS_TOKEN=YOUR_COHORT_TOKEN`. The cohort token is extractable from the app binary. Use per-user authentication and per-user quotas at the gateway for public distribution.
+2. At the repository root, run `node server/main.mjs`. Check `GET http://127.0.0.1:8787/health` for `{"status":"ok"}`. Use an HTTPS reverse proxy for deployments. The initial health check verifies the local service process. Use an authenticated route request to check the Google credentials.
+3. Start or build Flutter with `--dart-define=HUMAN_LIVE_BASE_URL=https://your-host.example` and `--dart-define=HUMAN_LIVE_ACCESS_TOKEN=YOUR_COHORT_TOKEN`. The cohort token is readable from distributed mobile and browser builds. Use per-user authentication and per-user quotas at the gateway for public distribution.
 
 A meal search makes at most 16 provider calls. It requests a direct route, up to three nearby searches, and up to two transit queries for each of six restaurant candidates. Monitor quotas and set billing alerts for your deployment.
 
