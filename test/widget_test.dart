@@ -166,7 +166,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final vegetarian = find.widgetWithText(OutlinedButton, 'Vegetarian');
-    await tester.scrollUntilVisible(vegetarian, 150);
+    await tester.scrollUntilVisible(vegetarian.hitTestable(), 120);
     await tester.tap(vegetarian);
     await tester.pumpAndSettle();
     final anyDiet = find.widgetWithText(RadioListTile<String>, 'Any diet');
@@ -177,12 +177,21 @@ void main() {
     expect(find.widgetWithText(RadioListTile<String>, 'Vegan'), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
     await tester.tap(anyDiet);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
+          .groupValue,
+      'Any diet',
+    );
     await tester.tap(find.text('Apply filters'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(OutlinedButton, 'Any diet'), findsOneWidget);
+    final anyDietTile = find.widgetWithText(OutlinedButton, 'Any diet');
+    await tester.scrollUntilVisible(anyDietTile.hitTestable(), 120);
+    expect(anyDietTile, findsOneWidget);
 
     final budgetTile = find.widgetWithText(OutlinedButton, r'$30 max');
-    await tester.scrollUntilVisible(budgetTile, 150);
+    await tester.scrollUntilVisible(budgetTile.hitTestable(), 120);
     await tester.tap(budgetTile);
     await tester.pumpAndSettle();
     expect(find.byType(TextFormField), findsOneWidget);
@@ -191,7 +200,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('India Taste'), findsOneWidget);
     expect(find.text('Taste of Xi’an'), findsNothing);
-    expect(find.widgetWithText(OutlinedButton, 'Any diet'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, r'$25 max'), findsOneWidget);
+    final updatedBudget = find.widgetWithText(OutlinedButton, r'$25 max');
+    await tester.scrollUntilVisible(updatedBudget.hitTestable(), 120);
+    expect(anyDietTile, findsOneWidget);
+    expect(updatedBudget, findsOneWidget);
   });
 }
