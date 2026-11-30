@@ -39,6 +39,7 @@ class MealFilters {
     this.maxAdded = 30,
     this.minRating = 4,
     this.mealMinutes = 30,
+    this.allergyNote = '',
   });
 
   final String diet;
@@ -47,6 +48,7 @@ class MealFilters {
   final int maxAdded;
   final double minRating;
   final int mealMinutes;
+  final String allergyNote;
 
   String get summary => '$diet  ·  Up to \$$maxPrice  ·  $maxWalk min walk';
 }
@@ -61,6 +63,7 @@ class Restaurant {
     this.evidence = '',
     this.photoAsset,
     this.photoUrl,
+    this.photoExample = false,
     this.menuUrl,
     this.menuVerified = false,
     this.address,
@@ -80,6 +83,7 @@ class Restaurant {
   final String evidence;
   final String? photoAsset;
   final String? photoUrl;
+  final bool photoExample;
   final String? menuUrl;
   final bool menuVerified;
   final String? address;
@@ -89,6 +93,8 @@ class Restaurant {
   final String? googlePlaceId;
   final GeoPoint? location;
   final Map<String, String?> attributions;
+
+  bool get hasPhoto => photoAsset != null || photoUrl != null;
 
   String get routingName => address == null ? name : '$name, $address';
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:human_app/features/planner/meal_filters_button.dart';
 import 'package:human_app/main.dart';
 
 void main() {
@@ -80,9 +81,13 @@ void main() {
     await tester.tap(find.text('Eat Mode'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Filters'));
-    await tester.tap(find.text('Filters'));
+    final filterButton = find.byType(MealFiltersButton);
+    expect(filterButton.hitTestable(), findsOneWidget);
+    expect(tester.getSize(filterButton).height, greaterThanOrEqualTo(54));
+    await tester.tap(filterButton);
     await tester.pumpAndSettle();
+    final allergy = find.widgetWithText(TextFormField, 'Allergy note');
+    await tester.enterText(allergy, 'Peanuts');
     final field = find.widgetWithText(TextFormField, 'Budget per person');
     await tester.enterText(field, '15');
     final apply = find.text('Apply filters');
@@ -93,12 +98,19 @@ void main() {
 
     await tester.tap(find.text('Edit filters'));
     await tester.pumpAndSettle();
+    expect(find.text('Peanuts'), findsOneWidget);
     await tester.enterText(field, '30');
     await tester.ensureVisible(apply);
     await tester.tap(apply);
     await tester.pumpAndSettle();
     expect(find.text('India Taste'), findsOneWidget);
     expect(find.text('Taste of Xi’an'), findsOneWidget);
+    await tester.ensureVisible(find.text('Note added'));
+    expect(find.text('Note added'), findsOneWidget);
+    await tester.tap(find.text('Preview trip'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Peanuts'));
+    expect(find.text('Peanuts'), findsOneWidget);
   });
 
   testWidgets('keeps the Part 3 trip controls adjacent to large desktop text', (

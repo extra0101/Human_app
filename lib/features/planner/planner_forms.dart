@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../data/seattle/address_search.dart';
 import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
+import 'meal_filters_button.dart';
 import 'planner_links.dart';
 
 Future<MealFilters?> editMeals(BuildContext context, MealFilters current) {
@@ -14,6 +15,7 @@ Future<MealFilters?> editMeals(BuildContext context, MealFilters current) {
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
+    constraints: const BoxConstraints(maxWidth: 570),
     builder: (context) => _FiltersForm(current),
   );
 }
@@ -30,6 +32,7 @@ class _FiltersForm extends StatefulWidget {
 class _FiltersFormState extends State<_FiltersForm> {
   final form = GlobalKey<FormState>();
   late String diet = widget.current.diet;
+  late final allergy = TextEditingController(text: widget.current.allergyNote);
   late final price = TextEditingController(text: '${widget.current.maxPrice}');
   late final walk = TextEditingController(text: '${widget.current.maxWalk}');
   late final added = TextEditingController(text: '${widget.current.maxAdded}');
@@ -42,7 +45,7 @@ class _FiltersFormState extends State<_FiltersForm> {
 
   @override
   void dispose() {
-    for (final controller in [price, walk, added, rating, meal]) {
+    for (final controller in [allergy, price, walk, added, rating, meal]) {
       controller.dispose();
     }
     super.dispose();
@@ -51,33 +54,41 @@ class _FiltersFormState extends State<_FiltersForm> {
   Widget _number(
     TextEditingController controller,
     String label,
+    IconData icon,
     String unit,
     int max, {
     int min = 0,
     bool decimal = false,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: TextFormField(
-      controller: controller,
-      style: Theme.of(context).textTheme.bodyLarge,
-      keyboardType: TextInputType.numberWithOptions(decimal: decimal),
-      inputFormatters: decimal
-          ? null
-          : [FilteringTextInputFormatter.digitsOnly],
-      decoration: InputDecoration(labelText: label, suffixText: unit),
-      validator: (value) {
-        final number = decimal
-            ? double.tryParse(value ?? '')
-            : int.tryParse(value ?? '');
-        if (number == null ||
-            !number.isFinite ||
-            number < min ||
-            number > max) {
-          return 'Enter a number from $min to $max';
-        }
-        return null;
-      },
-    ),
+  }) => TextFormField(
+    controller: controller,
+    style: Theme.of(context).textTheme.bodyLarge,
+    keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+    inputFormatters: decimal ? null : [FilteringTextInputFormatter.digitsOnly],
+    decoration: _decoration(label, icon, suffix: unit),
+    validator: (value) {
+      final number = decimal
+          ? double.tryParse(value ?? '')
+          : int.tryParse(value ?? '');
+      if (number == null || !number.isFinite || number < min || number > max) {
+        return 'Enter a number from $min to $max';
+      }
+      return null;
+    },
+  );
+
+  InputDecoration _decoration(
+    String label,
+    IconData icon, {
+    String? suffix,
+    String? help,
+  }) => InputDecoration(
+    labelText: label,
+    prefixIcon: Icon(icon, size: 28, color: teal),
+    prefixIconConstraints: const BoxConstraints(minWidth: 58, minHeight: 54),
+    suffixText: suffix,
+    helperText: help,
+    helperMaxLines: 3,
+    errorMaxLines: 2,
   );
 
   void _apply() {
@@ -86,6 +97,7 @@ class _FiltersFormState extends State<_FiltersForm> {
       context,
       MealFilters(
         diet: diet,
+        allergyNote: allergy.text.trim(),
         maxPrice: int.parse(price.text),
         maxWalk: int.parse(walk.text),
         maxAdded: int.parse(added.text),
@@ -100,33 +112,130 @@ class _FiltersFormState extends State<_FiltersForm> {
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
     child: Form(
       key: form,
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Meal filters',
-            style: Theme.of(context).textTheme.headlineMedium,
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Eat Mode filters',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    initialValue: diet,
+                    isExpanded: true,
+                    style: Theme.of(context).textTheme.bodyLarge,
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'Vegetarian',
+                        child: Text('Vegetarian'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Any diet',
+                        child: Text('Any diet'),
+                      ),
+                    ],
+                    onChanged: (option) =>
+                        setState(() => diet = option ?? diet),
+                    decoration: _decoration(
+                      'Food preference',
+                      Icons.eco_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: allergy,
+                    style: Theme.of(context).textTheme.bodyLarge,
+                    maxLines: 2,
+                    minLines: 1,
+                    decoration: _decoration(
+                      'Allergy note',
+                      Icons.health_and_safety_outlined,
+                      help: 'Keep a note to confirm with the restaurant.',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Trip limits',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = 12.0;
+                      final largeText =
+                          MediaQuery.textScalerOf(context).scale(16) > 18;
+                      final useColumns =
+                          constraints.maxWidth >= 500 && !largeText;
+                      final width = useColumns
+                          ? (constraints.maxWidth - gap) / 2
+                          : constraints.maxWidth;
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: 14,
+                        children: [
+                          for (final field in [
+                            _number(
+                              walk,
+                              'Maximum walking',
+                              Icons.directions_walk,
+                              'min',
+                              180,
+                            ),
+                            _number(
+                              added,
+                              'Maximum added travel',
+                              Icons.route_outlined,
+                              'min',
+                              300,
+                            ),
+                            _number(
+                              price,
+                              'Budget per person',
+                              Icons.payments_outlined,
+                              'USD',
+                              500,
+                            ),
+                            _number(
+                              rating,
+                              'Minimum rating',
+                              Icons.star_outline,
+                              'out of 5',
+                              5,
+                              decimal: true,
+                            ),
+                            _number(
+                              meal,
+                              'Meal break',
+                              Icons.timer_outlined,
+                              'min',
+                              180,
+                              min: 5,
+                            ),
+                          ])
+                            SizedBox(width: width, child: field),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 18),
-          DropdownButtonFormField<String>(
-            initialValue: diet,
-            items: ['Vegetarian', 'Any diet']
-                .map(
-                  (option) =>
-                      DropdownMenuItem(value: option, child: Text(option)),
-                )
-                .toList(),
-            onChanged: (option) => setState(() => diet = option ?? diet),
-            decoration: const InputDecoration(labelText: 'Diet'),
+          SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+            child: FilledButton(
+              onPressed: _apply,
+              child: const Text('Apply filters'),
+            ),
           ),
-          const SizedBox(height: 14),
-          _number(price, 'Budget per person', 'USD', 500),
-          _number(walk, 'Maximum walking', 'min', 180),
-          _number(added, 'Maximum added travel', 'min', 300),
-          _number(rating, 'Minimum rating', 'out of 5', 5, decimal: true),
-          _number(meal, 'Time for lunch', 'min', 180, min: 5),
-          FilledButton(onPressed: _apply, child: const Text('Apply filters')),
         ],
       ),
     ),
@@ -138,20 +247,62 @@ Future<TripRequest?> editLiveTrip(
   TripRequest initial, {
   SeattleMealProvider? seattle,
   bool directionsOnly = false,
+}) async {
+  final draft = await _editTripDraft(
+    context,
+    initial,
+    seattle: seattle,
+    directionsOnly: directionsOnly,
+  );
+  return draft?.request;
+}
+
+Future<({TripRequest request, MealFilters filters})?> editExistingTrip(
+  BuildContext context,
+  TripRequest initial,
+  MealFilters filters, {
+  SeattleMealProvider? seattle,
+}) async {
+  final draft = await _editTripDraft(
+    context,
+    initial,
+    seattle: seattle,
+    filters: filters,
+  );
+  return draft == null
+      ? null
+      : (request: draft.request, filters: draft.filters!);
+}
+
+typedef _TripDraft = ({TripRequest request, MealFilters? filters});
+
+Future<_TripDraft?> _editTripDraft(
+  BuildContext context,
+  TripRequest initial, {
+  SeattleMealProvider? seattle,
+  bool directionsOnly = false,
+  MealFilters? filters,
 }) {
-  return Navigator.of(context).push<TripRequest>(
+  return Navigator.of(context).push<_TripDraft>(
     MaterialPageRoute(
-      builder: (context) => _LiveTripForm(initial, seattle, directionsOnly),
+      builder: (context) =>
+          _LiveTripForm(initial, seattle, directionsOnly, filters),
     ),
   );
 }
 
 class _LiveTripForm extends StatefulWidget {
-  const _LiveTripForm(this.initial, this.seattle, this.directionsOnly);
+  const _LiveTripForm(
+    this.initial,
+    this.seattle,
+    this.directionsOnly,
+    this.filters,
+  );
 
   final TripRequest initial;
   final SeattleMealProvider? seattle;
   final bool directionsOnly;
+  final MealFilters? filters;
 
   @override
   State<_LiveTripForm> createState() => _LiveTripFormState();
@@ -185,7 +336,19 @@ class _TripEndpoint {
   }
 }
 
-class _LiveTripFormState extends State<_LiveTripForm> {
+enum _TripEditSection {
+  route('Route', Icons.route_outlined),
+  timing('Timing', Icons.schedule),
+  meals('Meal options', Icons.restaurant_outlined);
+
+  const _TripEditSection(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+}
+
+class _LiveTripFormState extends State<_LiveTripForm>
+    with SingleTickerProviderStateMixin {
   final form = GlobalKey<FormState>();
   late final _TripEndpoint origin = _TripEndpoint(
     widget.initial.origin,
@@ -200,16 +363,67 @@ class _LiveTripFormState extends State<_LiveTripForm> {
   final FocusNode submitFocus = FocusNode();
   late DateTime departure = widget.initial.departure;
   late DateTime deadline = widget.initial.deadline;
+  late MealFilters? filters = widget.filters;
+  late final TabController? tabs = widget.filters == null
+      ? null
+      : (TabController(length: _TripEditSection.values.length, vsync: this)
+          ..addListener(_updateSection));
+  var section = _TripEditSection.route;
   bool invalidTimes = false;
   bool resolving = false;
   int inputRevision = 0;
 
   @override
   void dispose() {
+    tabs?.dispose();
     origin.dispose();
     destination.dispose();
     submitFocus.dispose();
     super.dispose();
+  }
+
+  void _updateSection() {
+    final next = _TripEditSection.values[tabs!.index];
+    if (section != next) setState(() => section = next);
+  }
+
+  void _showSection(_TripEditSection value) {
+    tabs?.index = value.index;
+  }
+
+  void _focusEndpoint(_TripEndpoint field) {
+    if (section == _TripEditSection.route) {
+      field.focus.requestFocus();
+      return;
+    }
+    _showSection(_TripEditSection.route);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && section == _TripEditSection.route) {
+        field.focus.requestFocus();
+      }
+    });
+  }
+
+  void _swapEndpoints() {
+    final startingText = origin.controller.value;
+    final startingPlace = origin.selected;
+    inputRevision++;
+    setState(() {
+      origin.controller.value = destination.controller.value;
+      origin.selected = destination.selected;
+      destination.controller.value = startingText;
+      destination.selected = startingPlace;
+      for (final endpoint in [origin, destination]) {
+        endpoint.debounce?.cancel();
+        endpoint.suggestions = null;
+        endpoint.error = null;
+      }
+    });
+  }
+
+  Future<void> _editMealOptions() async {
+    final updated = await editMeals(context, filters!);
+    if (updated != null && mounted) setState(() => filters = updated);
   }
 
   void _search(_TripEndpoint field, String text) {
@@ -288,7 +502,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
             : 'Select the address or place you want.';
       });
     }
-    field.focus.requestFocus();
+    _focusEndpoint(field);
     return false;
   }
 
@@ -337,13 +551,18 @@ class _LiveTripFormState extends State<_LiveTripForm> {
       '${MaterialLocalizations.of(context).formatMediumDate(date)} · ${tripTime(date)}';
 
   Future<void> _apply() async {
-    if (resolving || !form.currentState!.validate()) return;
+    if (resolving) return;
+    if (!form.currentState!.validate()) {
+      _showSection(_TripEditSection.route);
+      return;
+    }
     if (!widget.directionsOnly &&
         (!deadline.isAfter(departure) ||
             departure.isBefore(
               DateTime.now().subtract(const Duration(minutes: 1)),
             ))) {
       setState(() => invalidTimes = true);
+      _showSection(_TripEditSection.timing);
       return;
     }
     final revision = inputRevision;
@@ -360,11 +579,11 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     final to = destination.selected;
     if (from != null && to != null && from.id == to.id) {
       setState(() => destination.error = 'Choose a different destination.');
+      _focusEndpoint(destination);
       return;
     }
-    Navigator.pop(
-      context,
-      TripRequest(
+    Navigator.pop(context, (
+      request: TripRequest(
         origin: origin.controller.text.trim(),
         destination: destination.controller.text.trim(),
         departure: departure,
@@ -374,7 +593,8 @@ class _LiveTripFormState extends State<_LiveTripForm> {
         originPoint: from?.location,
         destinationPoint: to?.location,
       ),
-    );
+      filters: filters,
+    ));
   }
 
   Future<void> _openMaps() async {
@@ -538,10 +758,150 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     );
   }
 
+  Widget _routeFields() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 14,
+    children: [
+      if (tabs != null)
+        Align(
+          alignment: Alignment.centerRight,
+          child: OutlinedButton.icon(
+            onPressed: resolving ? null : _swapEndpoints,
+            icon: const Icon(Icons.swap_vert, size: 24),
+            label: const Text('Swap start and destination'),
+          ),
+        ),
+      _locationField(
+        origin,
+        label: 'Starting address or place',
+        example: 'e.g. UW Stadium or 400 Broad St',
+        icon: Icons.trip_origin,
+        action: TextInputAction.next,
+      ),
+      _locationField(
+        destination,
+        label: 'Destination address or place',
+        example: 'e.g. UW Mechanical Building',
+        icon: Icons.flag_outlined,
+        action: TextInputAction.done,
+      ),
+    ],
+  );
+
+  Widget _timingFields() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: tabs == null ? 0 : 8,
+    children: [
+      if (widget.seattle != null) const Text('All times are Pacific Time.'),
+      if (widget.directionsOnly)
+        const Text('Google Maps calculates directions when it opens.')
+      else ...[
+        Card(
+          color: mint,
+          child: ListTile(
+            leading: const Icon(Icons.schedule, size: 26),
+            title: const Text('Leave'),
+            subtitle: Text(_when(departure)),
+            trailing: tabs == null
+                ? null
+                : const Icon(Icons.edit_calendar_outlined),
+            onTap: resolving ? null : () => _choose(false),
+          ),
+        ),
+        Card(
+          color: mint,
+          child: ListTile(
+            leading: const Icon(Icons.flag_outlined, size: 26),
+            title: const Text('Arrive by'),
+            subtitle: Text(_when(deadline)),
+            trailing: tabs == null
+                ? null
+                : const Icon(Icons.edit_calendar_outlined),
+            onTap: resolving ? null : () => _choose(true),
+          ),
+        ),
+        if (invalidTimes)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text('Choose a future departure and a later arrival limit.'),
+          ),
+      ],
+    ],
+  );
+
+  Widget _mealFields(MealFilters current) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
+    children: [
+      Card(
+        color: mint,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
+            children: [
+              Text(
+                current.summary,
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+              Text(
+                '${current.mealMinutes} min meal · ${current.maxAdded} min maximum detour',
+              ),
+              Text('${current.minRating.toStringAsFixed(1)}+ minimum rating'),
+              if (current.allergyNote.isNotEmpty)
+                const Text('Allergy note included'),
+            ],
+          ),
+        ),
+      ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: MealFiltersButton(
+          onPressed: _editMealOptions,
+          label: 'Edit meal filters',
+        ),
+      ),
+    ],
+  );
+
+  Widget _sectionTabs(TabController controller) {
+    final labelSize = MediaQuery.textScalerOf(context).scale(17);
+    return TabBar(
+      controller: controller,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      indicatorSize: TabBarIndicatorSize.tab,
+      dividerColor: Colors.transparent,
+      labelColor: teal,
+      unselectedLabelColor: ink,
+      labelStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+      indicator: BoxDecoration(
+        color: mint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: teal, width: 2),
+      ),
+      tabs: [
+        for (final item in _TripEditSection.values)
+          Tab(
+            height: 42 + labelSize * 2.4,
+            iconMargin: const EdgeInsets.only(bottom: 2),
+            icon: Icon(item.icon, size: 26),
+            child: Text(item.label, textAlign: TextAlign.center, maxLines: 2),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(widget.seattle == null ? 'Google Maps trip' : 'Seattle trip'),
+      title: Text(
+        tabs != null
+            ? 'Edit trip'
+            : widget.seattle == null
+            ? 'Google Maps trip'
+            : 'Seattle trip',
+      ),
     ),
     body: SafeArea(
       child: Align(
@@ -556,60 +916,23 @@ class _LiveTripFormState extends State<_LiveTripForm> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Plan a transit trip',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
+                  if (tabs case final controller?)
+                    _sectionTabs(controller)
+                  else
+                    Text(
+                      'Plan a transit trip',
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
                   const SizedBox(height: 18),
-                  _locationField(
-                    origin,
-                    label: 'Starting address or place',
-                    example: 'e.g. UW Stadium or 400 Broad St',
-                    icon: Icons.trip_origin,
-                    action: TextInputAction.next,
+                  Visibility(
+                    visible: section == _TripEditSection.route,
+                    maintainState: true,
+                    child: _routeFields(),
                   ),
-                  const SizedBox(height: 14),
-                  _locationField(
-                    destination,
-                    label: 'Destination address or place',
-                    example: 'e.g. UW Mechanical Building',
-                    icon: Icons.flag_outlined,
-                    action: TextInputAction.done,
-                  ),
-                  const SizedBox(height: 14),
-                  if (widget.seattle != null)
-                    const Text('All times are Pacific Time.'),
-                  if (widget.directionsOnly)
-                    const Text(
-                      'Google Maps calculates directions when it opens.',
-                    )
-                  else ...[
-                    Card(
-                      color: mint,
-                      child: ListTile(
-                        leading: const Icon(Icons.schedule),
-                        title: const Text('Leave'),
-                        subtitle: Text(_when(departure)),
-                        onTap: resolving ? null : () => _choose(false),
-                      ),
-                    ),
-                    Card(
-                      color: mint,
-                      child: ListTile(
-                        leading: const Icon(Icons.flag_outlined),
-                        title: const Text('Arrive by'),
-                        subtitle: Text(_when(deadline)),
-                        onTap: resolving ? null : () => _choose(true),
-                      ),
-                    ),
-                    if (invalidTimes)
-                      const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text(
-                          'Choose a future departure and a later arrival limit.',
-                        ),
-                      ),
-                  ],
+                  if (tabs == null) const SizedBox(height: 14),
+                  if (tabs == null || section == _TripEditSection.timing)
+                    _timingFields(),
+                  if (section == _TripEditSection.meals) _mealFields(filters!),
                   const SizedBox(height: 18),
                   FilledButton(
                     focusNode: submitFocus,
@@ -619,10 +942,13 @@ class _LiveTripFormState extends State<_LiveTripForm> {
                           ? 'Finding places…'
                           : widget.directionsOnly
                           ? 'Open Google Maps'
+                          : tabs != null
+                          ? 'Save trip'
                           : 'Use this trip',
                     ),
                   ),
-                  if (widget.seattle != null) ...[
+                  if (widget.seattle != null &&
+                      section == _TripEditSection.route) ...[
                     TextButton.icon(
                       onPressed: _openMaps,
                       icon: const Icon(Icons.map_outlined),

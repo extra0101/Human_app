@@ -5,10 +5,10 @@ import 'package:human_app/features/planner/planner_screens.dart';
 
 void main() {
   testWidgets(
-    'opens photos for the tapped restaurant without selecting its trip',
+    'displays a bundled image and opens its photos without selecting its trip',
     (tester) async {
       final arrival = DateTime(2026, 11, 30, 12);
-      TripPlan plan(String name) => TripPlan(
+      TripPlan plan(String name, {String? photo}) => TripPlan(
         id: name,
         restaurant: Restaurant(
           name: name,
@@ -16,6 +16,8 @@ void main() {
           description: '',
           price: null,
           rating: null,
+          photoAsset: photo,
+          photoExample: photo != null,
         ),
         legs: const [],
         arrival: arrival,
@@ -26,7 +28,10 @@ void main() {
         isScheduled: true,
       );
       final first = plan('First restaurant');
-      final second = plan('Second restaurant');
+      final second = plan(
+        'Second restaurant',
+        photo: 'assets/images/india_taste.jpg',
+      );
       TripPlan? photosRequested;
       TripPlan? selected;
 
@@ -46,7 +51,10 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Photos').last);
+      expect(find.text('Photos'), findsOneWidget);
+      expect(find.text('Dish example'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      await tester.tap(find.byType(Image));
       await tester.pump();
 
       expect(photosRequested, second);

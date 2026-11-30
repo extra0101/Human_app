@@ -4,6 +4,7 @@ import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
 import 'geographic_route_map.dart';
 import 'google_dish_photo.dart';
+import 'meal_filters_button.dart';
 import 'planner_links.dart';
 import 'route_map.dart';
 
@@ -69,7 +70,11 @@ class ShortlistScreen extends StatelessWidget {
     );
     return Scaffold(
       backgroundColor: plannerBackground,
-      appBar: _appBar('Choose a meal stop', onBack),
+      appBar: _appBar(
+        'Meal stops',
+        onBack,
+        trailing: MealFiltersButton(onPressed: onEditFilters),
+      ),
       body: _PlannerBody(
         children: [
           tripRouteMap(
@@ -98,7 +103,7 @@ class ShortlistScreen extends StatelessWidget {
             TripAttribution(source: selected.source),
           ],
           const SizedBox(height: 10),
-          _Criteria(filters: filters, onEdit: onEditFilters),
+          _Criteria(filters: filters),
           if (selected.restaurant != null)
             Align(
               alignment: Alignment.centerLeft,
@@ -123,12 +128,14 @@ class TripPreviewScreen extends StatelessWidget {
     required this.onStart,
     required this.onNormal,
     required this.onBack,
+    this.allergyNote = '',
   });
 
   final TripPlan plan;
   final VoidCallback onStart;
   final VoidCallback onNormal;
   final VoidCallback onBack;
+  final String allergyNote;
 
   @override
   Widget build(BuildContext context) {
@@ -155,6 +162,7 @@ class TripPreviewScreen extends StatelessWidget {
           tripRouteMap(plan, overview: false),
           const SizedBox(height: 10),
           _TripSummary(plan: plan),
+          if (allergyNote.isNotEmpty) AllergyReminder(note: allergyNote),
           if (inlineActions) ...[const SizedBox(height: 10), actions],
           if (!plan.isStudy) TripAttribution(source: plan.source),
           if (plan.note case final note?)
@@ -175,6 +183,29 @@ class TripPreviewScreen extends StatelessWidget {
       bottomNavigationBar: inlineActions ? null : actions,
     );
   }
+}
+
+class AllergyReminder extends StatelessWidget {
+  const AllergyReminder({super.key, required this.note});
+
+  final String note;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Card(
+      color: plannerMint,
+      child: ListTile(
+        leading: const Icon(
+          Icons.health_and_safety_outlined,
+          color: plannerTeal,
+          size: 26,
+        ),
+        title: Text(note, style: Theme.of(context).textTheme.titleMedium),
+        subtitle: const Text('Allergy note · Confirm with the restaurant.'),
+      ),
+    ),
+  );
 }
 
 class RestaurantPhoto extends StatelessWidget {
@@ -225,7 +256,54 @@ class RestaurantPhoto extends StatelessWidget {
   }
 }
 
-AppBar _appBar(String title, VoidCallback onBack) => AppBar(
+class RestaurantPhotoCredit extends StatelessWidget {
+  const RestaurantPhotoCredit({super.key, required this.restaurant});
+
+  final Restaurant restaurant;
+
+  @override
+  Widget build(BuildContext context) {
+    final credit = restaurant.photoCredit;
+    final link = webLink(restaurant.photoCreditUrl);
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(
+      color: plannerMuted,
+      decoration: link == null ? null : TextDecoration.underline,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (restaurant.photoExample)
+          const Padding(
+            padding: EdgeInsets.only(top: 5),
+            child: Text(
+              'Dish example',
+              style: TextStyle(
+                color: plannerTeal,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        if (credit != null)
+          if (link == null)
+            Text(credit, style: style)
+          else
+            TextButton(
+              onPressed: () => openExternal(context, link),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                alignment: Alignment.centerLeft,
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(credit, textAlign: TextAlign.left, style: style),
+            ),
+      ],
+    );
+  }
+}
+
+AppBar _appBar(String title, VoidCallback onBack, {Widget? trailing}) => AppBar(
   backgroundColor: plannerBackground,
   foregroundColor: plannerInk,
   surfaceTintColor: Colors.transparent,
@@ -251,6 +329,11 @@ AppBar _appBar(String title, VoidCallback onBack) => AppBar(
               ),
             ),
           ),
+          if (trailing != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 8, right: _plannerInset),
+              child: trailing,
+            ),
         ],
       ),
     ),
@@ -455,6 +538,21 @@ class _RestaurantCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final restaurant = plan.restaurant!;
+    final hasPhoto = dishPhoto != null || restaurant.hasPhoto;
+    final image = hasPhoto || onPhotos == null
+        ? RestaurantPhoto(restaurant: restaurant, dishPhoto: dishPhoto)
+        : const ColoredBox(
+            color: plannerMint,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.photo_library_outlined, color: plannerTeal),
+                  Text('Photos', style: _cardText),
+                ],
+              ),
+            ),
+          );
     final title = TextStyle(
       fontSize: 23 * scale,
       height: 1.05,
@@ -529,43 +627,20 @@ class _RestaurantCard extends StatelessWidget {
                 AspectRatio(
                   aspectRatio: 1.68,
                   child: onPhotos == null
-                      ? RestaurantPhoto(
-                          restaurant: restaurant,
-                          dishPhoto: dishPhoto,
-                        )
+                      ? image
                       : Semantics(
                           button: true,
                           label: 'Photos for ${restaurant.name}',
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(9),
-                            child: InkWell(
-                              onTap: onPhotos,
-                              child: dishPhoto != null
-                                  ? RestaurantPhoto(
-                                      restaurant: restaurant,
-                                      dishPhoto: dishPhoto,
-                                    )
-                                  : const ColoredBox(
-                                      color: plannerMint,
-                                      child: Center(
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.photo_library_outlined,
-                                              color: plannerTeal,
-                                            ),
-                                            Text('Photos', style: _cardText),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                            ),
+                            child: InkWell(onTap: onPhotos, child: image),
                           ),
                         ),
                 ),
                 if (dishPhoto case final chosen?)
-                  GoogleDishPhotoCredits(attributions: chosen.attributions),
+                  GoogleDishPhotoCredits(attributions: chosen.attributions)
+                else if (hasPhoto && !plan.isStudy)
+                  RestaurantPhotoCredit(restaurant: restaurant),
                 SizedBox(height: 12 * scale),
                 Text(restaurant.dish, style: detail),
                 SizedBox(height: 5 * scale),
@@ -599,41 +674,87 @@ class _RestaurantCard extends StatelessWidget {
 const _cardText = TextStyle(fontSize: 17, height: 1.18, color: plannerInk);
 
 class _Criteria extends StatelessWidget {
-  const _Criteria({required this.filters, required this.onEdit});
+  const _Criteria({required this.filters});
 
   final MealFilters filters;
-  final VoidCallback onEdit;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: plannerMint,
-      borderRadius: BorderRadius.circular(13),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
-      child: Row(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 8.0;
+      final largeText = MediaQuery.textScalerOf(context).scale(16) > 19;
+      final columns = constraints.maxWidth >= 340 && !largeText ? 3 : 2;
+      final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+      final criteria = [
+        (Icons.eco_outlined, 'Food', filters.diet),
+        (
+          Icons.health_and_safety_outlined,
+          'Allergy note',
+          filters.allergyNote.isEmpty ? 'None entered' : 'Note added',
+        ),
+        (Icons.route_outlined, 'Added travel', '${filters.maxAdded} min max'),
+        (Icons.directions_walk, 'Walking', '${filters.maxWalk} min max'),
+        (
+          Icons.payments_outlined,
+          'Price / person',
+          '\$${filters.maxPrice} max',
+        ),
+        (
+          Icons.star_outline,
+          'Rating',
+          '${filters.minRating.toStringAsFixed(1)}+',
+        ),
+      ];
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
         children: [
-          Expanded(
-            child: Text(
-              '${filters.diet} · \$${filters.maxPrice} max · ${filters.maxWalk} min walk max\n'
-              '${filters.minRating.toStringAsFixed(1)}+ rating · ${filters.maxAdded} min detour max',
-              style: const TextStyle(
-                fontSize: 16,
-                height: 1.3,
-                color: plannerInk,
-                fontWeight: FontWeight.w600,
+          for (final (icon, label, value) in criteria)
+            SizedBox(
+              width: width,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: icon == Icons.eco_outlined
+                      ? plannerMint
+                      : Colors.white,
+                  border: Border.all(color: plannerBorder),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 8,
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(icon, size: 24, color: plannerTeal),
+                      const SizedBox(height: 2),
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: plannerMuted,
+                        ),
+                      ),
+                      Text(
+                        value,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: plannerInk,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-          TextButton(
-            onPressed: onEdit,
-            style: _textButtonStyle,
-            child: const Text('Filters'),
-          ),
         ],
-      ),
-    ),
+      );
+    },
   );
 }
 

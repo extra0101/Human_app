@@ -24,6 +24,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/meal_photos/
     - assets/fonts/LICENSE-Roboto.txt
     - assets/service/
     - assets/streets/

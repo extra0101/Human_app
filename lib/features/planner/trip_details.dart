@@ -13,12 +13,14 @@ class MenuScreen extends StatelessWidget {
     required this.onBack,
     this.dishPhoto,
     this.onDishPhoto,
+    this.allergyNote = '',
   });
 
   final Restaurant restaurant;
   final VoidCallback onBack;
   final DishPhotoSelection? dishPhoto;
   final VoidCallback? onDishPhoto;
+  final String allergyNote;
 
   @override
   Widget build(BuildContext context) {
@@ -35,10 +37,9 @@ class MenuScreen extends StatelessWidget {
             restaurant.name,
             style: Theme.of(context).textTheme.headlineMedium,
           ),
+          if (allergyNote.isNotEmpty) AllergyReminder(note: allergyNote),
           const SizedBox(height: 16),
-          if (restaurant.photoAsset != null ||
-              restaurant.photoUrl != null ||
-              dishPhoto != null) ...[
+          if (restaurant.hasPhoto || dishPhoto != null) ...[
             AspectRatio(
               aspectRatio: 1.7,
               child: RestaurantPhoto(
@@ -47,7 +48,9 @@ class MenuScreen extends StatelessWidget {
               ),
             ),
             if (dishPhoto case final chosen?)
-              GoogleDishPhotoCredits(attributions: chosen.attributions),
+              GoogleDishPhotoCredits(attributions: chosen.attributions)
+            else
+              RestaurantPhotoCredit(restaurant: restaurant),
             const SizedBox(height: 16),
           ],
           if (onDishPhoto != null) ...[

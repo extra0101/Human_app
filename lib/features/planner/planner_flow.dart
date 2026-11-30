@@ -8,6 +8,7 @@ import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
 import '../study/study_screen.dart';
 import 'google_dish_photo.dart';
+import 'meal_filters_button.dart';
 import 'planner_forms.dart';
 import 'planner_links.dart';
 import 'planner_screens.dart';
@@ -183,15 +184,33 @@ class _PlannerFlowState extends State<PlannerFlow> {
   }
 
   Future<void> _editTrip() async {
-    final next = await editLiveTrip(context, request, seattle: seattle);
+    final next = await editExistingTrip(
+      context,
+      request,
+      filters,
+      seattle: seattle,
+    );
     if (next == null || !mounted) return;
+    final updated = next.request;
+    if (request.origin == updated.origin &&
+        request.destination == updated.destination &&
+        request.originId == updated.originId &&
+        request.destinationId == updated.destinationId &&
+        request.departure == updated.departure &&
+        request.deadline == updated.deadline) {
+      setState(() => filters = next.filters);
+      return;
+    }
     ++requestVersion;
     setState(() {
-      request = next;
+      request = updated;
+      filters = next.filters;
       normalProblem = null;
       loadingNormal = true;
       normal = null;
+      plans = const [];
       selected = null;
+      started = null;
       closedStops.clear();
       dishPhotos.clear();
       disruption = DemoDisruption.none;
@@ -367,6 +386,21 @@ class _PlannerFlowState extends State<PlannerFlow> {
     onBack: _back,
     children: [
       _ModeLine(source: source),
+      if (isReal) ...[
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _editTrip,
+              icon: const Icon(Icons.edit_location_alt_outlined, size: 26),
+              label: const Text('Edit trip'),
+            ),
+            MealFiltersButton(onPressed: _editFilters),
+          ],
+        ),
+      ],
       const SizedBox(height: 14),
       if (normal case final plan? when isReal)
         tripRouteMap(plan)
@@ -423,12 +457,6 @@ class _PlannerFlowState extends State<PlannerFlow> {
         ),
       ),
       const SizedBox(height: 8),
-      if (isReal)
-        TextButton.icon(
-          onPressed: _editFilters,
-          icon: const Icon(Icons.tune),
-          label: const Text('Meal filters'),
-        ),
       if (normal != null)
         OutlinedButton(
           onPressed: () {
@@ -453,11 +481,6 @@ class _PlannerFlowState extends State<PlannerFlow> {
             icon: const Icon(Icons.map_outlined),
             label: const Text('Check the route in Google Maps'),
           ),
-        TextButton.icon(
-          onPressed: _editTrip,
-          icon: const Icon(Icons.edit_location_alt_outlined),
-          label: const Text('Edit trip'),
-        ),
         if (source == TripSource.seattle) const Text(metroNotice),
       ],
     ],
@@ -486,10 +509,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
             if (problem != null)
               FilledButton(onPressed: _refresh, child: const Text('Try again'))
             else
-              FilledButton(
-                onPressed: _editFilters,
-                child: const Text('Edit filters'),
-              ),
+              MealFiltersButton(onPressed: _editFilters, label: 'Edit filters'),
             const SizedBox(height: 8),
             OutlinedButton(
               onPressed: _restoreNormal,
@@ -609,6 +629,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
       _Stage.menu => MenuScreen(
         restaurant: selected!.restaurant!,
         onBack: _back,
+        allergyNote: filters.allergyNote,
         dishPhoto: dishPhotos[selected!.id],
         onDishPhoto:
             selected!.isStudy || !_canChooseDishPhoto(selected!.restaurant!)
@@ -634,6 +655,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
         onStart: _start,
         onNormal: _restoreNormal,
         onBack: _back,
+        allergyNote: filters.allergyNote,
       ),
       _Stage.confirmation => _confirmation(),
     };

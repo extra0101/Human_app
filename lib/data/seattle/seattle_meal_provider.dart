@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../domain/trip.dart';
 import 'address_search.dart';
+import 'dish_photos.dart';
 import 'planning_worker.dart'
     if (dart.library.io) 'planning_worker_native.dart';
 import 'scheduled_network.dart';
@@ -212,22 +213,29 @@ class _Venue {
           .split(';')
           .any((tag) => tag == 'vegetarian' || tag == 'vegan');
 
-  Restaurant get restaurant => Restaurant(
-    name: name,
-    dish: markedVegetarian ? 'Vegetarian options listed' : 'Check the menu',
-    description: [
-      ?address,
-      'Check today’s hours with the restaurant.',
-    ].join(' · '),
-    price: null,
-    rating: null,
-    evidence: markedVegetarian
-        ? 'OpenStreetMap lists vegetarian or vegan options. Confirm the dish, meal price and opening hours.'
-        : 'Confirm dietary options, meal price, ratings and opening hours before choosing this stop.',
-    address: address,
-    menuUrl: site,
-    location: location,
-  );
+  Restaurant get restaurant {
+    final photo = seattleDishPhoto(id, cuisine);
+    return Restaurant(
+      name: name,
+      dish: markedVegetarian ? 'Vegetarian options listed' : 'Check the menu',
+      description: [
+        ?address,
+        'Check today’s hours with the restaurant.',
+      ].join(' · '),
+      price: null,
+      rating: null,
+      evidence: markedVegetarian
+          ? 'OpenStreetMap lists vegetarian or vegan options. Confirm the dish, meal price and opening hours.'
+          : 'Confirm dietary options, meal price, ratings and opening hours before choosing this stop.',
+      address: address,
+      menuUrl: site,
+      location: location,
+      photoAsset: photo?.asset,
+      photoExample: photo?.example ?? false,
+      photoCredit: photo?.credit,
+      photoCreditUrl: photo?.source,
+    );
+  }
 }
 
 class _SeattlePlanner {

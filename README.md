@@ -5,7 +5,7 @@ Eat Mode is a transit trip planner for the web, Android, and iOS. It finds meal 
 ## Plan a real trip
 
 1. Open **Plan a trip**. Enter a street address, station, landmark or local restaurant for each end of the trip. Try **UW Stadium** to **UW Mechanical Building**. The form also accepts `400 Broad St` and `UD` for University District. Times are shown in Pacific Time.
-2. Review the direct route. Tap **Find meal stops** to compare restaurants near the route. Edit the walking limit, meal duration, detour limit and dining criteria using **Filters**.
+2. Review the direct route. Use **Edit trip** to update the route, timing or meal options. Tap **Find meal stops** to compare restaurants near the route. **Filters** opens the walking limit, meal duration, detour limit and dining criteria.
 3. Pick a restaurant and preview the rides, walking segments, transfers and arrival. Confirm any missing menu, price or opening-hour details with the venue. You can open its listing in Google Maps.
 4. Start the trip and open directions to the restaurant or onward to the destination. If you miss a connection or a restaurant closes, tap **Replan a disruption** and choose your current stop. The planner carries your meal filters forward.
 
@@ -15,7 +15,7 @@ The Seattle map draws actual streets, paths and parks from OpenStreetMap. Yellow
 
 The optional server connects to Google Routes and Places. A configured build offers **Plan with Google Maps data** for in-app transit and restaurant results. The key stays on the server. See the [service setup](server/README.md) for the Maps Demo Key where eligible, production credentials, and the request/response contract. Transit links to Google Maps work with any build.
 
-Tap **Photos** on a restaurant card to open its Google Maps listing. With a configured [Place Photos service](server/README.md#enable-dish-photos), browse the available pictures and use **Use this photo** to show one dish photo on the card with its photographer credit.
+Restaurant cards display bundled photos when available. **Dish example** identifies a photo that illustrates the restaurant’s cuisine. Tap the card's photo area to open the restaurant's Google Maps listing. With a configured [Place Photos service](server/README.md#enable-dish-photos), you can browse available pictures and select one with its photographer credit.
 
 ## Part 3 example
 
