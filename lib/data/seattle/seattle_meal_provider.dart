@@ -117,19 +117,24 @@ void _startSeattlePlanner(
     final network = SeattleScheduledNetwork.fromJson(
       decode(init.$2)['network'] as Map<String, dynamic>,
     );
-    final restaurants = decode(init.$3)['places'] as List<dynamic>;
+    final venues = (decode(init.$3)['places'] as List<dynamic>)
+        .cast<List<dynamic>>()
+        .map(_Venue.fromJson)
+        .toList(growable: false);
     final locations = SeattleAddressSearch.fromJson(
       decode(init.$4),
       network: network,
+      places: venues.map(
+        (venue) => SeattleLocation(
+          id: 'venue:${venue.id}',
+          name: venue.name,
+          location: venue.location,
+          isAddress: false,
+          secondaryText: venue.address,
+        ),
+      ),
     );
-    final planner = _SeattlePlanner(
-      network,
-      locations,
-      restaurants
-          .cast<List<dynamic>>()
-          .map(_Venue.fromJson)
-          .toList(growable: false),
-    );
+    final planner = _SeattlePlanner(network, locations, venues);
     final queue = ReceivePort();
     init.$1.send(queue.sendPort);
     queue.listen((message) {

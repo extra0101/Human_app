@@ -438,7 +438,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
           OutlinedButton.icon(
             onPressed: () => openExternal(
               context,
-              transitDirections(request.origin, request.destination),
+              tripDirections(request.origin, request.destination),
             ),
             icon: const Icon(Icons.map_outlined),
             label: const Text('Check the route in Google Maps'),

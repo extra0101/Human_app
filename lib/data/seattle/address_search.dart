@@ -7,22 +7,27 @@ class SeattleLocation {
     required this.name,
     required this.location,
     required this.isAddress,
+    this.isTransitStop = false,
+    this.secondaryText,
   });
 
   final String id;
   final String name;
   final GeoPoint location;
   final bool isAddress;
+  final bool isTransitStop;
+  final String? secondaryText;
 }
 
 class SeattleAddressSearch {
-  SeattleAddressSearch._(this._network, this._byHouse);
+  SeattleAddressSearch._(this._network, this._byHouse, this._venues);
 
   static const assetPath = 'assets/service/seattle_addresses.json.gz';
 
   factory SeattleAddressSearch.fromJson(
     Map<String, dynamic> json, {
     required SeattleScheduledNetwork network,
+    Iterable<SeattleLocation> places = const [],
   }) {
     final byHouse = <String, List<List<dynamic>>>{};
     for (final row in json['addresses'] as List? ?? const []) {
@@ -31,27 +36,72 @@ class SeattleAddressSearch {
       final house = _houseNumber(street);
       if (house != null) (byHouse[house] ??= []).add(row);
     }
-    return SeattleAddressSearch._(network, byHouse);
+    return SeattleAddressSearch._(network, byHouse, List.of(places));
   }
 
   final SeattleScheduledNetwork _network;
   final Map<String, List<List<dynamic>>> _byHouse;
+  final List<SeattleLocation> _venues;
+  late final _namedPlaces = [
+    for (final place in _venues) (place, [_nameKey(place.name)]),
+    for (final (name, address, aliases) in _landmarks)
+      if (_landmarkAt(name, address) case final place?)
+        (place, [_nameKey(name), ...aliases.map(_nameKey)]),
+  ];
+  late final _stationAliases = {
+    for (final (name, stopName, aliases) in _stationShortcuts)
+      if (_network.findStops(stopName, limit: 1).firstOrNull case final stop?)
+        for (final alias in aliases)
+          _nameKey(alias): _fromStop(stop, label: name),
+  };
 
   List<SeattleLocation> search(String query, {int limit = 8}) {
     final typed = query.trim();
     if (typed.isEmpty || typed.length > 180 || limit <= 0) return const [];
     final house = _houseNumber(typed);
     if (house != null) {
-      return _searchAddresses(typed, house, limit);
+      final addresses = _searchAddresses(typed, house, limit);
+      if (addresses.isNotEmpty) return addresses;
     }
 
-    if (_districtAliases.contains(_words(typed))) {
-      final station = _network.findStops('U District', limit: 1).firstOrNull;
-      if (station != null) {
-        return [_fromStop(station, label: 'U District Station')];
+    final needle = _nameKey(typed);
+    if (needle.isEmpty) return const [];
+    if (_stationAliases[needle] case final station?) return [station];
+
+    final exact = <SeattleLocation>[];
+    final prefix = <SeattleLocation>[];
+    final contains = <SeattleLocation>[];
+    for (final (place, keys) in _namedPlaces) {
+      if (keys.contains(needle)) {
+        exact.add(place);
+      } else if (keys.any((key) => key.startsWith(needle))) {
+        prefix.add(place);
+      } else if (keys.any((key) => key.contains(' $needle'))) {
+        contains.add(place);
       }
     }
-    return _network.findStops(typed, limit: limit).map(_fromStop).toList();
+    if (exact.isNotEmpty) return exact.take(limit).toList();
+
+    final stops = _network.findStops(typed, limit: limit).map(_fromStop);
+    final seen = <String>{};
+    return [
+      for (final place in [...prefix, ...stops, ...contains])
+        if (seen.add(place.id)) place,
+    ].take(limit).toList();
+  }
+
+  SeattleLocation? _landmarkAt(String name, String address) {
+    final house = _houseNumber(address);
+    if (house == null) return null;
+    final result = _searchAddresses(address, house, 1).firstOrNull;
+    if (result == null) return null;
+    return SeattleLocation(
+      id: 'landmark:${_nameKey(name).replaceAll(' ', '-')}',
+      name: name,
+      location: result.location,
+      isAddress: false,
+      secondaryText: result.name,
+    );
   }
 
   List<SeattleLocation> _searchAddresses(
@@ -149,6 +199,7 @@ class SeattleAddressSearch {
         name: label ?? stop.name,
         location: stop.location,
         isAddress: false,
+        isTransitStop: true,
       );
 
   static String? _houseNumber(String text) =>
@@ -156,6 +207,13 @@ class SeattleAddressSearch {
 
   static String _words(String value) =>
       value.toLowerCase().replaceAll(_separators, ' ').trim();
+
+  static String _nameKey(String value) => _words(
+    value.toLowerCase().replaceAllMapped(
+      _accentPattern,
+      (match) => _accents[match[0]]!,
+    ),
+  );
 
   static String _addressKey(String value) {
     final directions = value.toLowerCase().replaceAllMapped(
@@ -199,14 +257,141 @@ class SeattleAddressSearch {
   static final _plusFour = RegExp(r'\b([0-9]{5})-[0-9]{4}\b');
   static final _washington = RegExp(r'\bwashington\b');
 
-  static const _districtAliases = {
-    'ud',
-    'u d',
-    'udistrict',
-    'u district',
-    'u district station',
-    'university district',
-    'university district station',
+  static const _stationShortcuts = [
+    (
+      'U District Station',
+      'U District',
+      [
+        'ud',
+        'u d',
+        'udistrict',
+        'u district',
+        'u district station',
+        'university district',
+        'university district station',
+      ],
+    ),
+    (
+      'University of Washington Station',
+      'University of Washington',
+      [
+        'uw',
+        'u w',
+        'uw station',
+        'university of washington',
+        'university of washington station',
+        'univ of washington',
+      ],
+    ),
+    (
+      'SeaTac/Airport Station',
+      'SeaTac Airport',
+      [
+        'sea',
+        's e a',
+        'sea tac',
+        'seatac',
+        'sea tac airport',
+        'seatac airport',
+        'sea tac airport station',
+        'seatac airport station',
+        'seattle airport',
+        'seattle tacoma airport',
+        'seattle tacoma international airport',
+      ],
+    ),
+  ];
+
+  // The public destinations use official visitor addresses and the existing
+  // address index for coordinates. Station aliases use the transit feed.
+  static const _landmarks = [
+    // https://gohuskies.com/sports/2017/7/28/facility-rental-club-husky
+    (
+      'Husky Stadium',
+      '3800 Montlake Blvd NE, Seattle WA 98195',
+      ['uw stadium', 'uw husky stadium', 'university of washington stadium'],
+    ),
+    // https://www.me.washington.edu/about/contact
+    (
+      'Mechanical Engineering Building',
+      '3900 E Stevens Way NE, Seattle WA 98195',
+      [
+        'meb',
+        'uw meb',
+        'mechanical building',
+        'mechanical buiding',
+        'uw mechanical building',
+        'uw mechanical buiding',
+        'uw mechanical engineering building',
+        'uw mechanical engineering buiding',
+        'mechanical engineering buiding',
+      ],
+    ),
+    // https://www.spaceneedle.com/plan-your-visit
+    (
+      'Space Needle',
+      '400 Broad St, Seattle WA 98109',
+      ['spaceneedle', 'seattle space needle'],
+    ),
+    // https://www.pikeplacemarket.org/parking-directions/
+    (
+      'Pike Place Market',
+      '85 Pike St, Seattle WA 98101',
+      ['pike place', 'pike market', 'pike street market'],
+    ),
+    // https://www.seattlecenter.com/about/faqs
+    ('Seattle Center', '305 Harrison St, Seattle WA 98109', ['seattle centre']),
+    // https://www.spl.org/hours-and-locations/central-library
+    (
+      'Seattle Central Library',
+      '1000 4th Ave, Seattle WA 98104',
+      ['central library', 'seattle public library'],
+    ),
+    // https://www.seattleaquarium.org/visit/plan-your-visit/
+    ('Seattle Aquarium', '1483 Alaskan Way, Seattle WA 98101', ['aquarium']),
+    // https://www.mopop.org/about
+    (
+      'Museum of Pop Culture',
+      '325 5th Ave N, Seattle WA 98109',
+      ['mopop', 'museum of pop culture seattle'],
+    ),
+    // https://climatepledgearena.com/transportation/
+    (
+      'Climate Pledge Arena',
+      '334 1st Ave N, Seattle WA 98109',
+      ['climate pledge'],
+    ),
+  ];
+
+  static final _accentPattern = RegExp('[${_accents.keys.join()}]');
+  static const _accents = {
+    'à': 'a',
+    'á': 'a',
+    'â': 'a',
+    'ä': 'a',
+    'ã': 'a',
+    'å': 'a',
+    'ç': 'c',
+    'è': 'e',
+    'é': 'e',
+    'ê': 'e',
+    'ë': 'e',
+    'ì': 'i',
+    'í': 'i',
+    'î': 'i',
+    'ï': 'i',
+    'ñ': 'n',
+    'ò': 'o',
+    'ó': 'o',
+    'ô': 'o',
+    'ö': 'o',
+    'õ': 'o',
+    'ù': 'u',
+    'ú': 'u',
+    'û': 'u',
+    'ü': 'u',
+    'ý': 'y',
+    'ÿ': 'y',
   };
 
   static const _abbreviations = {

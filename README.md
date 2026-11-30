@@ -4,7 +4,7 @@ Eat Mode is a transit trip planner for Android and iOS. It finds meal stops that
 
 ## Plan a real trip
 
-1. Open **Plan a trip**. Enter a street address or place for each end of the trip, then set the departure time and latest arrival. For example, enter `400 Broad St` or `UD` for University District. Times are shown in Pacific Time.
+1. Open **Plan a trip**. Enter a street address, station, landmark or local restaurant for each end of the trip. Try **UW Stadium** to **UW Mechanical Building**. The form also accepts `400 Broad St` and `UD` for University District. Times are shown in Pacific Time.
 2. Review the direct route. Tap **Find meal stops** to compare restaurants near the route. Edit the walking limit, meal duration, detour limit and dining criteria using **Filters**.
 3. Pick a restaurant and preview the rides, walking segments, transfers and arrival. Confirm any missing menu, price or opening-hour details with the venue. You can open its listing in Google Maps.
 4. Start the trip and open directions to the restaurant or onward to the destination. If you miss a connection or a restaurant closes, tap **Replan a disruption** and choose your current stop. The planner carries your meal filters forward.

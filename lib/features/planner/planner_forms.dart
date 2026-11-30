@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../data/seattle/address_search.dart';
 import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
+import 'planner_links.dart';
 
 Future<MealFilters?> editMeals(BuildContext context, MealFilters current) {
   return showModalBottomSheet<MealFilters>(
@@ -198,9 +199,21 @@ class _LiveTripFormState extends State<_LiveTripForm> {
   late DateTime deadline = widget.initial.deadline;
   bool invalidTimes = false;
   bool resolving = false;
+  int inputRevision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    origin.focus.addListener(_refreshFocus);
+    destination.focus.addListener(_refreshFocus);
+  }
+
+  void _refreshFocus() => setState(() {});
 
   @override
   void dispose() {
+    origin.focus.removeListener(_refreshFocus);
+    destination.focus.removeListener(_refreshFocus);
     origin.dispose();
     destination.dispose();
     super.dispose();
@@ -208,15 +221,16 @@ class _LiveTripFormState extends State<_LiveTripForm> {
 
   void _search(_TripEndpoint field, String text) {
     final provider = widget.seattle;
-    if (provider == null || resolving) return;
     field.debounce?.cancel();
+    inputRevision++;
     setState(() {
+      resolving = false;
       field.selected = null;
       field.suggestions = null;
       field.error = null;
     });
     final query = text.trim();
-    if (query.length < 2) return;
+    if (provider == null || query.length < 2) return;
     field.debounce = Timer(const Duration(milliseconds: 140), () {
       if (!mounted || field.controller.text.trim() != query) return;
       setState(() => field.suggestions = provider.locationSuggestions(query));
@@ -229,7 +243,9 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     bool dismissKeyboard = true,
   }) {
     field.debounce?.cancel();
+    if (dismissKeyboard) inputRevision++;
     setState(() {
+      if (dismissKeyboard) resolving = false;
       field.selected = selected;
       field.controller.text = selected.name;
       field.suggestions = null;
@@ -238,7 +254,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     if (dismissKeyboard) field.focus.unfocus();
   }
 
-  Future<bool> _resolve(_TripEndpoint field) async {
+  Future<bool> _resolve(_TripEndpoint field, int revision) async {
     final provider = widget.seattle;
     if (provider == null || field.selected != null) return true;
     field.debounce?.cancel();
@@ -247,7 +263,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     setState(() => field.suggestions = future);
     try {
       final options = await future;
-      if (!mounted) return false;
+      if (!mounted || revision != inputRevision) return false;
       if (options.length == 1) {
         _select(field, options.single, dismissKeyboard: false);
         return true;
@@ -258,8 +274,8 @@ class _LiveTripFormState extends State<_LiveTripForm> {
             : 'Select the address or place you want.';
       });
     } on Exception {
-      if (!mounted) return false;
-      setState(() => field.error = 'Could not search addresses. Try again.');
+      if (!mounted || revision != inputRevision) return false;
+      setState(() => field.error = 'Could not search places. Try again.');
     }
     field.focus.requestFocus();
     return false;
@@ -319,10 +335,14 @@ class _LiveTripFormState extends State<_LiveTripForm> {
       setState(() => invalidTimes = true);
       return;
     }
+    final revision = inputRevision;
     setState(() => resolving = true);
     final valid =
-        await _resolve(origin) && mounted && await _resolve(destination);
-    if (!mounted) return;
+        await _resolve(origin, revision) &&
+        mounted &&
+        revision == inputRevision &&
+        await _resolve(destination, revision);
+    if (!mounted || revision != inputRevision) return;
     setState(() => resolving = false);
     if (!valid) return;
     final from = origin.selected;
@@ -346,6 +366,18 @@ class _LiveTripFormState extends State<_LiveTripForm> {
     );
   }
 
+  Future<void> _openMaps() async {
+    if (!form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    await openExternal(
+      context,
+      tripDirections(
+        origin.controller.text.trim(),
+        destination.controller.text.trim(),
+      ),
+    );
+  }
+
   Widget _locationField(
     _TripEndpoint field, {
     required String label,
@@ -359,16 +391,29 @@ class _LiveTripFormState extends State<_LiveTripForm> {
         TextFormField(
           controller: field.controller,
           focusNode: field.focus,
-          readOnly: resolving,
+          autofocus: identical(field, origin) && field.controller.text.isEmpty,
+          keyboardType: TextInputType.streetAddress,
+          stylusHandwritingEnabled: false,
+          autocorrect: false,
           textCapitalization: TextCapitalization.words,
           textInputAction: action,
           decoration: InputDecoration(
             labelText: label,
             hintText: example,
-            prefixIcon: Icon(icon),
-            suffixIcon: field.selected == null
+            prefixIcon: Icon(icon, color: field.selected == null ? null : teal),
+            suffixIcon: field.controller.text.isEmpty
                 ? null
-                : const Icon(Icons.check, color: teal),
+                : IconButton(
+                    tooltip: identical(field, origin)
+                        ? 'Clear starting point'
+                        : 'Clear destination',
+                    onPressed: () {
+                      field.controller.clear();
+                      _search(field, '');
+                      field.focus.requestFocus();
+                    },
+                    icon: const Icon(Icons.close),
+                  ),
             errorText: field.error,
             errorMaxLines: 3,
           ),
@@ -377,7 +422,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
               ? 'Enter an address or place.'
               : null,
         ),
-        if (field.suggestions case final suggestions?)
+        if (field.suggestions case final suggestions? when field.focus.hasFocus)
           FutureBuilder<List<SeattleLocation>>(
             future: suggestions,
             builder: (context, snapshot) {
@@ -390,7 +435,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
               if (snapshot.hasError) {
                 return const Padding(
                   padding: EdgeInsets.only(top: 8),
-                  child: Text('Address search is unavailable. Try again.'),
+                  child: Text('Place search is unavailable. Try again.'),
                 );
               }
               final options = snapshot.data ?? const [];
@@ -398,7 +443,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
                 return const Padding(
                   padding: EdgeInsets.only(top: 8),
                   child: Text(
-                    'No results. Try the street number and name, or add the city.',
+                    'No Seattle-area match. Try a street address or open the trip in Google Maps.',
                   ),
                 );
               }
@@ -407,12 +452,15 @@ class _LiveTripFormState extends State<_LiveTripForm> {
                   for (final option in options.take(5))
                     ListTile(
                       leading: Icon(
-                        option.isAddress
-                            ? Icons.location_on_outlined
-                            : Icons.directions_transit,
+                        option.isTransitStop
+                            ? Icons.directions_transit
+                            : Icons.location_on_outlined,
                       ),
                       title: Text(option.name),
-                      onTap: resolving ? null : () => _select(field, option),
+                      subtitle: option.secondaryText == null
+                          ? null
+                          : Text(option.secondaryText!),
+                      onTap: () => _select(field, option),
                     ),
                 ],
               );
@@ -442,7 +490,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
             _locationField(
               origin,
               label: 'Starting address or place',
-              example: 'e.g. 400 Broad St',
+              example: 'e.g. UW Stadium or 400 Broad St',
               icon: Icons.trip_origin,
               action: TextInputAction.next,
             ),
@@ -450,7 +498,7 @@ class _LiveTripFormState extends State<_LiveTripForm> {
             _locationField(
               destination,
               label: 'Destination address or place',
-              example: 'e.g. UD',
+              example: 'e.g. UW Mechanical Building',
               icon: Icons.flag_outlined,
               action: TextInputAction.done,
             ),
@@ -490,16 +538,26 @@ class _LiveTripFormState extends State<_LiveTripForm> {
             FilledButton(
               onPressed: resolving ? null : _apply,
               child: Text(
-                widget.directionsOnly ? 'Open Google Maps' : 'Use this trip',
+                resolving
+                    ? 'Finding places…'
+                    : widget.directionsOnly
+                    ? 'Open Google Maps'
+                    : 'Use this trip',
               ),
             ),
-            if (widget.seattle != null)
+            if (widget.seattle != null) ...[
+              TextButton.icon(
+                onPressed: _openMaps,
+                icon: const Icon(Icons.map_outlined),
+                label: const Text('Open this trip in Google Maps'),
+              ),
               const Padding(
                 padding: EdgeInsets.only(top: 12),
                 child: Text(
                   'Address data provided by permission of King County.',
                 ),
               ),
+            ],
           ],
         ),
       ),

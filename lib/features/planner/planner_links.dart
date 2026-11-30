@@ -16,12 +16,12 @@ Future<void> openExternal(BuildContext context, Uri uri) async {
   }
 }
 
-Uri transitDirections(String origin, String destination) =>
+Uri tripDirections(String origin, String destination, {bool onFoot = false}) =>
     Uri.https('www.google.com', '/maps/dir/', {
       'api': '1',
       'origin': origin,
       'destination': destination,
-      'travelmode': 'transit',
+      'travelmode': onFoot ? 'walking' : 'transit',
     });
 
 String mapsEndpoint(String name, GeoPoint? point) =>

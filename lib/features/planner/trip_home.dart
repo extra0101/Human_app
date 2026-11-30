@@ -31,7 +31,7 @@ class TripHome extends StatelessWidget {
     if (!useSeattle && !LiveRouteProvider.isConfigured) {
       await openExternal(
         context,
-        transitDirections(request.origin, request.destination),
+        tripDirections(request.origin, request.destination),
       );
       return;
     }

@@ -101,6 +101,30 @@ void main() {
         addressTrip.legs.first.path.first.longitude,
         address.location.longitude,
       );
+
+      final stadium = (await provider.locationSuggestions('uw stadium')).single;
+      final engineering = (await provider.locationSuggestions(
+        'uw mechanical buiding',
+      )).single;
+      final campusTrip = await provider.normal(
+        TripRequest(
+          origin: stadium.name,
+          originId: stadium.id,
+          originPoint: stadium.location,
+          destination: engineering.name,
+          destinationId: engineering.id,
+          destinationPoint: engineering.location,
+          departure: departure,
+          deadline: departure.add(const Duration(hours: 1)),
+        ),
+      );
+      expect(campusTrip, isNotNull);
+      expect(campusTrip!.origin, 'Husky Stadium');
+      expect(campusTrip.destination, 'Mechanical Engineering Building');
+      expect(campusTrip.legs, isNotEmpty);
+      expect(campusTrip.legs.every((leg) => leg.kind == LegKind.walk), isTrue);
+      expect(campusTrip.walkMinutes, greaterThan(0));
+      expect(await provider.locationSuggestions('Nasai Teriyaki'), isNotEmpty);
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );

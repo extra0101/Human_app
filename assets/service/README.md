@@ -8,6 +8,8 @@ Transit scheduling, geographic, and real-time data provided by permission of Kin
 
 `seattle_addresses.json.gz` contains street addresses, cities, postal codes and coordinates within the transit coverage bounds. Address data provided by permission of King County. See the [official address catalog](https://www5.kingcounty.gov/SDC?Layer=address_point) and [GIS data terms](https://kingcounty.gov/en/dept/kcit/data-information-services/gis-center/about/terms-conditions-copyrights). The app searches the bundled data on the device.
 
+Named search uses the bundled restaurant locations and looks up verified landmark addresses in the King County index. UW publishes the street addresses for [Husky Stadium](https://gohuskies.com/sports/2017/7/28/facility-rental-club-husky) and the [Mechanical Engineering Building](https://www.me.washington.edu/about/contact).
+
 ## Refresh the assets
 
 From the repository root, run `python tools/refresh_seattle.py --transit-only` to refresh the timetable. It downloads the current official Metro and Sound Transit ZIPs. `--gtfs-file` and `--sound-file` accept local copies of those feeds.

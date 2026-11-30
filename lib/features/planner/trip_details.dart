@@ -197,12 +197,17 @@ class ConfirmationScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final next = afterLunch
-        ? plan.nextAfterMeal
-        : plan.legs.where((leg) => leg.isTransit).firstOrNull;
+    final mealSplit = plan.mealStopAfterLeg;
+    final activeLegs = mealSplit == null
+        ? plan.legs
+        : afterLunch
+        ? plan.legs.skip(mealSplit)
+        : plan.legs.take(mealSplit);
+    final next = activeLegs.where((leg) => leg.isTransit).firstOrNull;
     final after = plan.nextAfterMeal;
     final restaurant = plan.restaurant;
     final arrival = plan.mealArrival;
+    final onFoot = next == null;
     return Scaffold(
       appBar: AppBar(
         title: Text(afterLunch ? 'Continue the trip' : 'Trip started'),
@@ -273,7 +278,8 @@ class ConfirmationScreen extends StatelessWidget {
           if (!plan.isStudy) ...[
             const SizedBox(height: 12),
             TripLegDetails(plan: plan),
-            Text(plan.journeyFare ?? 'Check fares with your transit agency.'),
+            if (plan.legs.any((leg) => leg.isTransit))
+              Text(plan.journeyFare ?? 'Check fares with your transit agency.'),
             TripAttribution(source: plan.source),
             for (final agency in {
               for (final leg in plan.legs)
@@ -294,7 +300,7 @@ class ConfirmationScreen extends StatelessWidget {
             FilledButton.icon(
               onPressed: () => openExternal(
                 context,
-                transitDirections(
+                tripDirections(
                   afterLunch && restaurant != null
                       ? mapsEndpoint(
                           restaurant.routingName,
@@ -307,12 +313,15 @@ class ConfirmationScreen extends StatelessWidget {
                           restaurant.routingName,
                           restaurant.location,
                         ),
+                  onFoot: onFoot,
                 ),
               ),
               icon: const Icon(Icons.near_me_outlined),
               label: Text(
                 afterLunch || restaurant == null
-                    ? 'Open onward directions'
+                    ? (onFoot
+                          ? 'Open walking directions'
+                          : 'Open onward directions')
                     : 'Open directions to lunch',
               ),
             ),
