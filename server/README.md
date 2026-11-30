@@ -12,16 +12,26 @@ For a prototype, eligible personal Google accounts can use a [Maps Demo Key](htt
 
    | Environment variable | Value |
    | --- | --- |
-   | `GOOGLE_MAPS_API_KEY` | Server-side Google Maps Platform key |
+   | `GOOGLE_MAPS_API_KEY` | Server-side Google Maps Platform key for trip planning |
+   | `HUMAN_ENABLE_GOOGLE_PHOTOS` | Set to `1` to enable Google Maps photo selection |
+   | `GOOGLE_PLACES_PHOTOS_API_KEY` | Server-side key for Places API (New) photos, with `GOOGLE_MAPS_API_KEY` as the fallback |
    | `HUMAN_LIVE_ACCESS_TOKEN` | Revocable cohort token of at least 16 bytes |
    | `HOST` | Listen address, defaults to `127.0.0.1` |
    | `PORT` | Listen port, defaults to `8787` |
-   | `HUMAN_LIVE_REQUESTS_PER_MINUTE` | Shared plan request limit, defaults to `20` |
+   | `HUMAN_LIVE_REQUESTS_PER_MINUTE` | Shared plan and photo request limit, defaults to `20` |
 
 2. At the repository root, run `node server/main.mjs`. Check `GET http://127.0.0.1:8787/health` for `{"status":"ok"}`. Use an HTTPS reverse proxy for access from phones. The initial health check verifies the local service process. Use an authenticated route request to check the Google credentials.
 3. Start or build Flutter with `--dart-define=HUMAN_LIVE_BASE_URL=https://your-host.example` and `--dart-define=HUMAN_LIVE_ACCESS_TOKEN=YOUR_COHORT_TOKEN`. The cohort token is extractable from the app binary. Use per-user authentication and per-user quotas at the gateway for public distribution.
 
 A meal search makes at most 16 provider calls. It requests a direct route, up to three nearby searches, and up to two transit queries for each of six restaurant candidates. Monitor quotas and set billing alerts for your deployment.
+
+### Enable dish photos
+
+Enable Places API (New) on a Google Cloud project with billing. To serve photos without enabling the live trip planner, set `HUMAN_ENABLE_GOOGLE_PHOTOS=1` and `GOOGLE_PLACES_PHOTOS_API_KEY`. A deployment using the same billed key for routes and photos can set `HUMAN_ENABLE_GOOGLE_PHOTOS=1` and reuse `GOOGLE_MAPS_API_KEY`. The Maps Demo Key supports development of the other Places features and excludes user-contributed photos. [Place Photos documentation](https://developers.google.com/maps/documentation/places/web-service/place-photos) · [Maps Demo Key](https://developers.google.com/maps/demo-key)
+
+The app requests candidates when the user opens a restaurant photo chooser. The location is matched using its Google Place ID or its name and nearby coordinates. The chooser shows the photographs with their supplied author attribution so the user can identify a representative dish. The service returns short-lived references and resolves them to Google media URLs on demand. The API key stays on the server. A photo reference lasts up to five minutes. Open the chooser again to refresh expired references. [Places attribution policy](https://developers.google.com/maps/documentation/places/web-service/policies)
+
+For a photo-only deployment, build Flutter with `--dart-define=HUMAN_PHOTOS_BASE_URL=https://your-host.example` and `--dart-define=HUMAN_PHOTOS_ACCESS_TOKEN=YOUR_COHORT_TOKEN`. The Seattle planner can then show photos while it uses its bundled timetables. If no photo-specific settings are supplied, the app uses the configured live service. Tap **Photos** on a restaurant card, browse one photo at a time, and tap **Use this photo** to display it on that card for the current trip. A build without a configured photo service opens the listing in Google Maps.
 
 ### Send a route request
 
@@ -45,7 +55,7 @@ Invoke-RestMethod 'http://127.0.0.1:8787/v1/plan' -Method Post -ContentType 'app
 - Nearby search samples the transit corridor. The planner requests separate transit itineraries to the restaurant and from the restaurant after the meal, then checks walking, added travel, and the arrival limit.
 - A restaurant-level vegetarian flag or listed price range helps narrow the search. Confirm the actual dish, its price, preparation, and opening hours with the restaurant before leaving. Nearby Search lacks dish-level evidence and exact prices. The app presents restaurant suggestions as requiring menu confirmation.
 - Transit times use the estimates in the Google Maps response and display in the study phone's local time. Fares are shown only where the provider returns a fare, and quotes for the two directions may differ from the amount charged after transfer discounts. For turn-by-turn navigation use the Google Maps handoff.
-- Restaurant listings open directly in Google Maps for photos and reviews. The service returns the restaurant's own website separately when available. Online results retain provider attribution and available transit agency information. Before distributing a connected build, publish the app's online terms of use and privacy policy. Follow Google's [Places](https://developers.google.com/maps/documentation/places/web-service/policies) and [Routes](https://developers.google.com/maps/documentation/routes/policies) attribution requirements.
+- Restaurant listings open directly in Google Maps for additional photos and reviews. The service returns the restaurant's own website separately when available. Online results retain provider attribution and available transit agency information. Before distributing a connected build, publish the app's online terms of use and privacy policy. Follow Google's [Places](https://developers.google.com/maps/documentation/places/web-service/policies) and [Routes](https://developers.google.com/maps/documentation/routes/policies) attribution requirements.
 
 See [Transit routes](https://developers.google.com/maps/documentation/routes/transit-route), [Nearby Search](https://developers.google.com/maps/documentation/places/web-service/nearby-search), and [Google Maps Platform key security](https://developers.google.com/maps/api-security-best-practices).
 

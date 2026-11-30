@@ -67,6 +67,7 @@ class Restaurant {
     this.photoCredit,
     this.photoCreditUrl,
     this.googleMapsUrl,
+    this.googlePlaceId,
     this.location,
     this.attributions = const {},
   });
@@ -85,6 +86,7 @@ class Restaurant {
   final String? photoCredit;
   final String? photoCreditUrl;
   final String? googleMapsUrl;
+  final String? googlePlaceId;
   final GeoPoint? location;
   final Map<String, String?> attributions;
 

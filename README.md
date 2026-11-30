@@ -15,6 +15,8 @@ The offline network uses agency timetables and King County address points. Walki
 
 The optional server connects to Google Routes and Places. A configured build offers **Plan with Google Maps data** for in-app transit and restaurant results. The key stays on the server. See the [service setup](server/README.md) for the Maps Demo Key where eligible, production credentials, and the request/response contract. Transit links to Google Maps work with any build.
 
+Tap **Photos** on a restaurant card to open its Google Maps listing. With a configured [Place Photos service](server/README.md#enable-dish-photos), browse the available pictures and use **Use this photo** to show one dish photo on the card with its photographer credit.
+
 ## Part 3 example
 
 Choose **Part 3 example** for the original Sea-Tac to Shoreline scenario. The two restaurant photos, numbered pins, red duration arrows, yellow bus lines, dotted teal walking, transfer markers, and fares follow the final Figure 1. Set the budget to $15 to test the no-match flow. **Research tools** provides the controlled study, moderated lunch and beta diary flows with timing, large-type surveys, and opt-in local JSON export.

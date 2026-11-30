@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 import '../../data/demo_route_provider.dart';
 import '../../data/live/live_route_provider.dart';
+import '../../data/live/place_photo_provider.dart';
 import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
 import '../study/study_screen.dart';
+import 'google_dish_photo.dart';
 import 'planner_forms.dart';
+import 'planner_links.dart';
 import 'planner_screens.dart';
 import 'trip_details.dart';
 
@@ -47,6 +50,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
   String? problem;
   bool afterLunch = false;
   final closedStops = <String>{};
+  final dishPhotos = <String, DishPhotoSelection>{};
   bool get isReal => widget.initialProvider != null;
   SeattleMealProvider? get seattle => switch (widget.initialProvider) {
     final SeattleMealProvider provider => provider,
@@ -189,6 +193,7 @@ class _PlannerFlowState extends State<PlannerFlow> {
       normal = null;
       selected = null;
       closedStops.clear();
+      dishPhotos.clear();
       disruption = DemoDisruption.none;
     });
     await _loadNormal();
@@ -229,6 +234,32 @@ class _PlannerFlowState extends State<PlannerFlow> {
   void _menu() {
     menuParent = stage;
     _show(_Stage.menu);
+  }
+
+  bool _canChooseDishPhoto(Restaurant restaurant) =>
+      PlacePhotoProvider.isConfigured &&
+      PlacePhotoProvider.supports(restaurant);
+
+  Future<void> _restaurantPhotos(TripPlan plan) async {
+    final restaurant = plan.restaurant;
+    if (restaurant == null) return;
+    if (!_canChooseDishPhoto(restaurant)) {
+      if (restaurantMapsListing(restaurant) case final link?) {
+        await openExternal(context, link);
+      }
+      return;
+    }
+    final chosen = await Navigator.of(context).push<DishPhotoSelection>(
+      MaterialPageRoute(
+        builder: (_) => GoogleDishPhotoPicker(
+          restaurant: restaurant,
+          provider: PlacePhotoProvider(),
+        ),
+      ),
+    );
+    if (mounted && chosen != null) {
+      setState(() => dishPhotos[plan.id] = chosen);
+    }
   }
 
   Future<void> _start() async {
@@ -511,6 +542,8 @@ class _PlannerFlowState extends State<PlannerFlow> {
       onMenu: _menu,
       onCompare: () => _show(_Stage.compare),
       onBack: _back,
+      dishPhotos: dishPhotos,
+      onPhotos: selected!.isStudy ? null : _restaurantPhotos,
     );
   }
 
@@ -566,6 +599,11 @@ class _PlannerFlowState extends State<PlannerFlow> {
       _Stage.menu => MenuScreen(
         restaurant: selected!.restaurant!,
         onBack: _back,
+        dishPhoto: dishPhotos[selected!.id],
+        onDishPhoto:
+            selected!.isStudy || !_canChooseDishPhoto(selected!.restaurant!)
+            ? null
+            : () => _restaurantPhotos(selected!),
       ),
       _Stage.compare => CompareScreen(
         plans: plans,

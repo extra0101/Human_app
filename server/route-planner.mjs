@@ -123,7 +123,7 @@ function isPoint(point) {
   return point && Number.isFinite(point.latitude) && Number.isFinite(point.longitude);
 }
 
-function distanceBetween(a, b) {
+export function distanceBetween(a, b) {
   const rad = Math.PI / 180;
   const lat = (b.latitude - a.latitude) * rad;
   const lng = (b.longitude - a.longitude) * rad;
@@ -455,6 +455,7 @@ export class GoogleTripPlanner {
       rating: restaurant.rating ?? null,
       menuUrl: secureWebsite(restaurant.websiteUri),
       googleMapsUrl: googleMapsPlaceUrl(restaurant),
+      googlePlaceId: restaurant.id,
       attributions,
       address: restaurant.formattedAddress,
     };

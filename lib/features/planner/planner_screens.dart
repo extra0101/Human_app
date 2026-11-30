@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/seattle/seattle_meal_provider.dart';
 import '../../domain/trip.dart';
+import 'google_dish_photo.dart';
 import 'route_map.dart';
 
 class ShortlistScreen extends StatelessWidget {
@@ -16,6 +17,8 @@ class ShortlistScreen extends StatelessWidget {
     required this.onMenu,
     required this.onCompare,
     required this.onBack,
+    this.dishPhotos = const {},
+    this.onPhotos,
   });
 
   final List<TripPlan> plans;
@@ -27,6 +30,8 @@ class ShortlistScreen extends StatelessWidget {
   final VoidCallback onMenu;
   final VoidCallback onCompare;
   final VoidCallback onBack;
+  final Map<String, DishPhotoSelection> dishPhotos;
+  final ValueChanged<TripPlan>? onPhotos;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +60,8 @@ class ShortlistScreen extends StatelessWidget {
             plans: shownPlans,
             selected: selected,
             onSelect: onSelect,
+            dishPhotos: dishPhotos,
+            onPhotos: onPhotos,
           ),
           if (!selected.isStudy) ...[
             const SizedBox(height: 10),
@@ -157,10 +164,12 @@ class RestaurantPhoto extends StatelessWidget {
     super.key,
     required this.restaurant,
     this.borderRadius,
+    this.dishPhoto,
   });
 
   final Restaurant restaurant;
   final double? borderRadius;
+  final DishPhotoSelection? dishPhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -171,7 +180,9 @@ class RestaurantPhoto extends StatelessWidget {
       ),
     );
     final Widget image;
-    if (restaurant.photoAsset case final path?) {
+    if (dishPhoto case final selected?) {
+      image = GoogleDishImage(uri: selected.media);
+    } else if (restaurant.photoAsset case final path?) {
       image = Image.asset(
         path,
         fit: BoxFit.cover,
@@ -306,11 +317,15 @@ class _RestaurantCards extends StatelessWidget {
     required this.plans,
     required this.selected,
     required this.onSelect,
+    required this.dishPhotos,
+    required this.onPhotos,
   });
 
   final List<TripPlan> plans;
   final TripPlan selected;
   final ValueChanged<TripPlan> onSelect;
+  final Map<String, DishPhotoSelection> dishPhotos;
+  final ValueChanged<TripPlan>? onPhotos;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -322,6 +337,8 @@ class _RestaurantCards extends StatelessWidget {
         number: index + 1,
         selected: plans[index].id == selected.id,
         onTap: () => onSelect(plans[index]),
+        dishPhoto: dishPhotos[plans[index].id],
+        onPhotos: onPhotos == null ? null : () => onPhotos!(plans[index]),
       );
 
       return Column(
@@ -363,12 +380,16 @@ class _RestaurantCard extends StatelessWidget {
     required this.number,
     required this.selected,
     required this.onTap,
+    this.dishPhoto,
+    this.onPhotos,
   });
 
   final TripPlan plan;
   final int number;
   final bool selected;
   final VoidCallback onTap;
+  final DishPhotoSelection? dishPhoto;
+  final VoidCallback? onPhotos;
 
   @override
   Widget build(BuildContext context) {
@@ -430,8 +451,44 @@ class _RestaurantCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 AspectRatio(
                   aspectRatio: 1.68,
-                  child: RestaurantPhoto(restaurant: restaurant),
+                  child: onPhotos == null
+                      ? RestaurantPhoto(
+                          restaurant: restaurant,
+                          dishPhoto: dishPhoto,
+                        )
+                      : Semantics(
+                          button: true,
+                          label: 'Photos for ${restaurant.name}',
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(9),
+                            child: InkWell(
+                              onTap: onPhotos,
+                              child: dishPhoto != null
+                                  ? RestaurantPhoto(
+                                      restaurant: restaurant,
+                                      dishPhoto: dishPhoto,
+                                    )
+                                  : const ColoredBox(
+                                      color: plannerMint,
+                                      child: Center(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.photo_library_outlined,
+                                              color: plannerTeal,
+                                            ),
+                                            Text('Photos', style: _cardText),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ),
                 ),
+                if (dishPhoto case final chosen?)
+                  GoogleDishPhotoCredits(attributions: chosen.attributions),
                 const SizedBox(height: 7),
                 Text(
                   restaurant.dish,

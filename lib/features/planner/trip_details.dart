@@ -1,56 +1,29 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme.dart';
 import '../../domain/trip.dart';
+import 'google_dish_photo.dart';
+import 'planner_links.dart';
 import 'planner_screens.dart';
 
-Future<void> openExternal(BuildContext context, Uri uri) async {
-  try {
-    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-  } on Exception {
-    // The fallback message covers devices with no handler for this link.
-  }
-  if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('This device could not open the link.')),
-    );
-  }
-}
-
-Uri transitDirections(String origin, String destination) =>
-    Uri.https('www.google.com', '/maps/dir/', {
-      'api': '1',
-      'origin': origin,
-      'destination': destination,
-      'travelmode': 'transit',
-    });
-
-String _mapsEndpoint(String name, GeoPoint? point) =>
-    point == null ? name : '${point.latitude},${point.longitude}';
-
-Uri? _webLink(String? address) {
-  final link = Uri.tryParse(address ?? '');
-  return link?.scheme == 'https' || link?.scheme == 'http' ? link : null;
-}
-
 class MenuScreen extends StatelessWidget {
-  const MenuScreen({super.key, required this.restaurant, required this.onBack});
+  const MenuScreen({
+    super.key,
+    required this.restaurant,
+    required this.onBack,
+    this.dishPhoto,
+    this.onDishPhoto,
+  });
 
   final Restaurant restaurant;
   final VoidCallback onBack;
+  final DishPhotoSelection? dishPhoto;
+  final VoidCallback? onDishPhoto;
 
   @override
   Widget build(BuildContext context) {
-    final menu = _webLink(restaurant.menuUrl);
-    final maps =
-        _webLink(restaurant.googleMapsUrl) ??
-        (restaurant.location == null
-            ? null
-            : Uri.https('www.google.com', '/maps/search/', {
-                'api': '1',
-                'query': _mapsEndpoint(restaurant.name, restaurant.location),
-              }));
+    final menu = webLink(restaurant.menuUrl);
+    final maps = restaurantMapsListing(restaurant);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Menu details'),
@@ -63,12 +36,29 @@ class MenuScreen extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineMedium,
           ),
           const SizedBox(height: 16),
-          if (restaurant.photoAsset != null || restaurant.photoUrl != null) ...[
+          if (restaurant.photoAsset != null ||
+              restaurant.photoUrl != null ||
+              dishPhoto != null) ...[
             AspectRatio(
               aspectRatio: 1.7,
-              child: RestaurantPhoto(restaurant: restaurant),
+              child: RestaurantPhoto(
+                restaurant: restaurant,
+                dishPhoto: dishPhoto,
+              ),
             ),
+            if (dishPhoto case final chosen?)
+              GoogleDishPhotoCredits(attributions: chosen.attributions),
             const SizedBox(height: 16),
+          ],
+          if (onDishPhoto != null) ...[
+            OutlinedButton.icon(
+              onPressed: onDishPhoto,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: Text(
+                dishPhoto == null ? 'Choose dish photo' : 'Change dish photo',
+              ),
+            ),
+            const SizedBox(height: 12),
           ],
           _Panel(
             children: [
@@ -117,7 +107,7 @@ class MenuScreen extends StatelessWidget {
             ),
           ],
           for (final credit in restaurant.attributions.entries)
-            if (_webLink(credit.value) case final url?)
+            if (webLink(credit.value) case final url?)
               TextButton(
                 onPressed: () => openExternal(context, url),
                 child: Text(credit.key),
@@ -306,14 +296,14 @@ class ConfirmationScreen extends StatelessWidget {
                 context,
                 transitDirections(
                   afterLunch && restaurant != null
-                      ? _mapsEndpoint(
+                      ? mapsEndpoint(
                           restaurant.routingName,
                           restaurant.location,
                         )
-                      : _mapsEndpoint(plan.origin, plan.originPoint),
+                      : mapsEndpoint(plan.origin, plan.originPoint),
                   afterLunch || restaurant == null
-                      ? _mapsEndpoint(plan.destination, plan.destinationPoint)
-                      : _mapsEndpoint(
+                      ? mapsEndpoint(plan.destination, plan.destinationPoint)
+                      : mapsEndpoint(
                           restaurant.routingName,
                           restaurant.location,
                         ),

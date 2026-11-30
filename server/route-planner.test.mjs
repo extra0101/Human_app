@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createLiveService } from './live-service.mjs';
+import { GooglePlacePhotos, readPhotoSearchInput } from './place-photos.mjs';
 import { decodePolyline, GoogleTripPlanner, openForMeal, parseRoute, readTripInput } from './route-planner.mjs';
 
 const minute = 60_000;
@@ -181,6 +182,7 @@ test('plans a trip through the HTTP service and guards authorization, input and 
   const health = await fetch(`${base}/health`);
   assert.equal(health.status, 200);
   assert.deepEqual(await health.json(), { status: 'ok' });
+  assert.equal((await fetch(`${base}/v1/place-photos`, { method: 'POST' })).status, 404);
   assert.equal((await sendPlan('{}', { authorized: false })).status, 401);
   assert.equal((await sendPlan('{}', { contentType: 'text/plain' })).status, 415);
   assert.equal((await sendPlan('{')).status, 400);
@@ -196,6 +198,7 @@ test('plans a trip through the HTTP service and guards authorization, input and 
   assert.equal(candidates.length, 1);
   const { restaurant } = candidates[0];
   assert.equal(restaurant.menuUrl, null);
+  assert.equal(restaurant.googlePlaceId, 'place-without-site');
   const listing = new URL(restaurant.googleMapsUrl);
   assert.equal(listing.origin, 'https://www.google.com');
   assert.equal(listing.pathname, '/maps/search/');
@@ -209,4 +212,130 @@ test('plans a trip through the HTTP service and guards authorization, input and 
   assert.equal(capped.status, 429);
   assert.equal(capped.headers.get('Retry-After'), '60');
   assert.equal(calls.length, 4);
+});
+
+const photo = {
+  name: 'places/venue-123/photos/only-current-photo', widthPx: 1600, heightPx: 1200,
+  authorAttributions: [
+    { displayName: 'Venue staff', uri: '//maps.google.com/maps/contrib/101' },
+    { displayName: 'Second photographer', uri: 'https://www.google.com/maps/contrib/102' },
+  ],
+};
+
+test('lists photo candidates on request and resolves one authorized Google media link', async (t) => {
+  const token = 'photos-test-token-example';
+  const key = 'server-only-places-key';
+  const calls = [];
+  let now = departure;
+  const photoService = new GooglePlacePhotos({
+    key,
+    fetcher: async (url, options) => {
+      calls.push(url);
+      assert.equal(options.headers['X-Goog-Api-Key'], key);
+      assert.ok(!url.includes(key));
+      assert.equal(options.method, 'GET');
+      if (calls.length === 1) {
+        assert.equal(url, 'https://places.googleapis.com/v1/places/venue-123');
+        assert.equal(options.headers['X-Goog-FieldMask'], 'id,photos');
+        return Response.json({ id: 'venue-123', photos: [photo, {
+          ...photo,
+          name: 'places/different-venue/photos/unrelated-photo',
+        }] });
+      }
+      const request = new URL(url);
+      assert.equal(request.pathname, '/v1/places/venue-123/photos/only-current-photo/media');
+      assert.equal(request.searchParams.get('skipHttpRedirect'), 'true');
+      assert.equal(request.searchParams.get('maxWidthPx'), '720');
+      return Response.json({ photoUri: 'https://lh3.googleusercontent.com/p/live-photo=s720' });
+    },
+  });
+  const service = createLiveService({ photoService, token, clock: () => now });
+  const listening = once(service, 'listening');
+  service.listen(0, '127.0.0.1');
+  await listening;
+  t.after(() => new Promise((resolve) => service.close(resolve)));
+  const post = (path, body, authorized = true) => fetch(`http://127.0.0.1:${service.address().port}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(authorized && { Authorization: `Bearer ${token}` }),
+    },
+    body: JSON.stringify(body),
+  });
+  const place = { placeId: 'venue-123' };
+  const candidatesPath = '/v1/place-photos';
+  const mediaPath = '/v1/place-photo-media';
+  assert.equal((await post(candidatesPath, place, false)).status, 401);
+  assert.equal((await post(candidatesPath, { placeId: '../arbitrary' })).status, 400);
+  assert.equal(calls.length, 0);
+
+  const listing = await post(candidatesPath, place);
+  assert.equal(listing.status, 200);
+  assert.equal(listing.headers.get('Cache-Control'), 'no-store');
+  const { photos } = await listing.json();
+  assert.equal(photos.length, 1);
+  assert.equal(photos[0].widthPx, 1600);
+  assert.equal(photos[0].heightPx, 1200);
+  assert.deepEqual(photos[0].attributions, [
+    { displayName: 'Venue staff', uri: 'https://maps.google.com/maps/contrib/101' },
+    { displayName: 'Second photographer', uri: 'https://www.google.com/maps/contrib/102' },
+  ]);
+  assert.equal(calls.length, 1);
+  assert.equal(photos[0].uri, undefined);
+
+  const { photoRef } = photos[0];
+  const changed = `${photoRef.startsWith('a') ? 'b' : 'a'}${photoRef.slice(1)}`;
+  assert.equal((await post(mediaPath, { photoRef: changed })).status, 404);
+  assert.equal(calls.length, 1);
+  const media = await post(mediaPath, { photoRef });
+  assert.equal(media.status, 200);
+  assert.equal(media.headers.get('Cache-Control'), 'no-store');
+  assert.deepEqual(await media.json(), { uri: 'https://lh3.googleusercontent.com/p/live-photo=s720' });
+
+  now += 5 * minute + 1;
+  assert.equal((await post(mediaPath, { photoRef })).status, 404);
+  assert.equal(calls.length, 2);
+});
+
+test('matches a Seattle restaurant by name and location without substituting another branch', async () => {
+  const matching = {
+    id: 'venue-123', displayName: { text: 'Año Café' },
+    location, photos: [photo],
+  };
+  let places = [
+    { ...matching, id: 'another-branch', location: { latitude: 47.625, longitude: -122.42 } },
+    { ...matching, id: 'other-business', displayName: { text: 'Another Cafe' } },
+    matching,
+  ];
+  const photos = new GooglePlacePhotos({ key: 'local-search-key', fetcher: async (url, options) => {
+    assert.equal(url, 'https://places.googleapis.com/v1/places:searchText');
+    assert.equal(options.method, 'POST');
+    assert.match(options.headers['X-Goog-FieldMask'], /places\.photos/);
+    assert.deepEqual(JSON.parse(options.body).locationBias.circle.center, location);
+    return Response.json({ places });
+  } });
+  const request = readPhotoSearchInput({ name: 'Ano-Cafe', ...location });
+  assert.equal((await photos.list(request)).photos.length, 1);
+  places = places.filter(({ id }) => id !== matching.id);
+  assert.deepEqual(await photos.list(request), { photos: [] });
+  places = [matching, { ...matching, id: 'potential-second-branch' }];
+  assert.deepEqual(await photos.list(request), { photos: [] });
+});
+
+test('rejects lookalike media hosts and URLs that expose credentials', async () => {
+  const key = 'server-test-key';
+  let photoUri;
+  const photos = new GooglePlacePhotos({ key, fetcher: async (url) =>
+    Response.json(url.includes('/media?') ? { photoUri } : { id: 'venue-123', photos: [photo] }),
+  });
+  const { photoRef } = (await photos.list({ placeId: 'venue-123' })).photos[0];
+  for (const url of [
+    'https://googleusercontent.com.evil.test/photo',
+    'http://lh3.googleusercontent.com/photo',
+    'https://lh3.googleusercontent.com/photo?KEY=unknown',
+    `https://lh3.googleusercontent.com/photo/${key}`,
+  ]) {
+    photoUri = url;
+    await assert.rejects(photos.media(photoRef), { status: 502 });
+  }
 });

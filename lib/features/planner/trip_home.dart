@@ -7,7 +7,7 @@ import '../../domain/trip.dart';
 import '../study/study_screen.dart';
 import 'planner_flow.dart';
 import 'planner_forms.dart';
-import 'trip_details.dart';
+import 'planner_links.dart';
 
 class TripHome extends StatelessWidget {
   const TripHome({super.key});

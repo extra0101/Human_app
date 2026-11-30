@@ -179,6 +179,7 @@ class LiveRouteProvider implements RouteProvider {
     menuUrl: data['menuUrl'] as String?,
     address: data['address'] as String?,
     googleMapsUrl: data['googleMapsUrl'] as String?,
+    googlePlaceId: data['googlePlaceId'] as String?,
     attributions: {
       for (final item
           in (data['attributions'] as List<dynamic>? ?? const [])
