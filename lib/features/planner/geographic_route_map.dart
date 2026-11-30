@@ -418,11 +418,10 @@ class _MapLabels {
 
   void segment(TripLeg leg, List<Offset> anchors, {required String walkLabel}) {
     if (!leg.isTransit) {
-      final time = '${leg.minutes} min';
+      final time = '${leg.minutes}\u00a0min';
+      final caption = walkLabel.replaceFirst('Walk to ', 'To ');
       place(
-        TextSpan(
-          text: walkLabel == 'Walk' ? 'Walk $time' : '$walkLabel · $time',
-        ),
+        TextSpan(text: caption == 'Walk' ? 'Walk $time' : '$caption · $time'),
         anchors,
         color: walkRoute,
         leader: true,
