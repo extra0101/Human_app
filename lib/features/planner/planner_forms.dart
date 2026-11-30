@@ -518,92 +518,100 @@ class _LiveTripFormState extends State<_LiveTripForm> {
       title: Text(widget.seattle == null ? 'Google Maps trip' : 'Seattle trip'),
     ),
     body: SafeArea(
-      child: Form(
-        key: form,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Plan a transit trip',
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              const SizedBox(height: 18),
-              _locationField(
-                origin,
-                label: 'Starting address or place',
-                example: 'e.g. UW Stadium or 400 Broad St',
-                icon: Icons.trip_origin,
-                action: TextInputAction.next,
-              ),
-              const SizedBox(height: 14),
-              _locationField(
-                destination,
-                label: 'Destination address or place',
-                example: 'e.g. UW Mechanical Building',
-                icon: Icons.flag_outlined,
-                action: TextInputAction.done,
-              ),
-              const SizedBox(height: 14),
-              if (widget.seattle != null)
-                const Text('All times are Pacific Time.'),
-              if (widget.directionsOnly)
-                const Text('Google Maps calculates directions when it opens.')
-              else ...[
-                Card(
-                  color: mint,
-                  child: ListTile(
-                    leading: const Icon(Icons.schedule),
-                    title: const Text('Leave'),
-                    subtitle: Text(_when(departure)),
-                    onTap: resolving ? null : () => _choose(false),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 580),
+          child: Form(
+            key: form,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Plan a transit trip',
+                    style: Theme.of(context).textTheme.headlineMedium,
                   ),
-                ),
-                Card(
-                  color: mint,
-                  child: ListTile(
-                    leading: const Icon(Icons.flag_outlined),
-                    title: const Text('Arrive by'),
-                    subtitle: Text(_when(deadline)),
-                    onTap: resolving ? null : () => _choose(true),
+                  const SizedBox(height: 18),
+                  _locationField(
+                    origin,
+                    label: 'Starting address or place',
+                    example: 'e.g. UW Stadium or 400 Broad St',
+                    icon: Icons.trip_origin,
+                    action: TextInputAction.next,
                   ),
-                ),
-                if (invalidTimes)
-                  const Padding(
-                    padding: EdgeInsets.all(12),
+                  const SizedBox(height: 14),
+                  _locationField(
+                    destination,
+                    label: 'Destination address or place',
+                    example: 'e.g. UW Mechanical Building',
+                    icon: Icons.flag_outlined,
+                    action: TextInputAction.done,
+                  ),
+                  const SizedBox(height: 14),
+                  if (widget.seattle != null)
+                    const Text('All times are Pacific Time.'),
+                  if (widget.directionsOnly)
+                    const Text(
+                      'Google Maps calculates directions when it opens.',
+                    )
+                  else ...[
+                    Card(
+                      color: mint,
+                      child: ListTile(
+                        leading: const Icon(Icons.schedule),
+                        title: const Text('Leave'),
+                        subtitle: Text(_when(departure)),
+                        onTap: resolving ? null : () => _choose(false),
+                      ),
+                    ),
+                    Card(
+                      color: mint,
+                      child: ListTile(
+                        leading: const Icon(Icons.flag_outlined),
+                        title: const Text('Arrive by'),
+                        subtitle: Text(_when(deadline)),
+                        onTap: resolving ? null : () => _choose(true),
+                      ),
+                    ),
+                    if (invalidTimes)
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text(
+                          'Choose a future departure and a later arrival limit.',
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: 18),
+                  FilledButton(
+                    focusNode: submitFocus,
+                    onPressed: resolving ? null : _apply,
                     child: Text(
-                      'Choose a future departure and a later arrival limit.',
+                      resolving
+                          ? 'Finding places…'
+                          : widget.directionsOnly
+                          ? 'Open Google Maps'
+                          : 'Use this trip',
                     ),
                   ),
-              ],
-              const SizedBox(height: 18),
-              FilledButton(
-                focusNode: submitFocus,
-                onPressed: resolving ? null : _apply,
-                child: Text(
-                  resolving
-                      ? 'Finding places…'
-                      : widget.directionsOnly
-                      ? 'Open Google Maps'
-                      : 'Use this trip',
-                ),
+                  if (widget.seattle != null) ...[
+                    TextButton.icon(
+                      onPressed: _openMaps,
+                      icon: const Icon(Icons.map_outlined),
+                      label: const Text('Open this trip in Google Maps'),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: Text(
+                        'Address data provided by permission of King County.',
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              if (widget.seattle != null) ...[
-                TextButton.icon(
-                  onPressed: _openMaps,
-                  icon: const Icon(Icons.map_outlined),
-                  label: const Text('Open this trip in Google Maps'),
-                ),
-                const Padding(
-                  padding: EdgeInsets.only(top: 12),
-                  child: Text(
-                    'Address data provided by permission of King County.',
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),
