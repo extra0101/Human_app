@@ -941,7 +941,7 @@ class _DetailRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
+    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 3),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -960,7 +960,7 @@ class _DetailRow extends StatelessWidget {
               ),
               if (detail case final label?)
                 Padding(
-                  padding: const EdgeInsets.only(top: 2),
+                  padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     label,
                     style: _cardText.copyWith(color: plannerMuted),

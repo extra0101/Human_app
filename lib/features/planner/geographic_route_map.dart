@@ -103,7 +103,7 @@ class _GeographicRouteMapState extends State<GeographicRouteMap> {
             final extraLegs = math.max(0, plan.legs.length - 3);
             final height =
                 math.max(widget.overview ? 265.0 : 350.0, width * .83) +
-                extraLegs * 27 +
+                extraLegs * 32 +
                 45 * math.max(0.0, referenceScale - 1);
             final view = _MapView(points, Size(width, height));
             return FutureBuilder<List<SeattleMapStreet>>(
@@ -407,6 +407,9 @@ class _MapLabels {
   _MapLabels(Size size, this.route, this.fontSize)
     : viewport = (Offset.zero & size).deflate(10);
 
+  static const _routeLabelClearance = 9.0;
+  static const _streetLabelClearance = 6.0;
+
   final Rect viewport;
   final List<Offset> route;
   final double fontSize;
@@ -454,14 +457,20 @@ class _MapLabels {
     Color color = plannerInk,
     bool leader = false,
   }) {
-    final line = _styled(span, fontSize, color);
+    final line = _styled(
+      span,
+      fontSize,
+      color,
+      height: 1.24,
+      letterSpacing: .2,
+    );
     final maxWidth = math.min(viewport.width * .66, 246.0);
     final painter = _text(line, maxWidth);
     Rect? best;
     Offset? source;
     var bestScore = double.infinity;
     for (final (index, anchor) in anchors.indexed) {
-      for (final distance in [16.0, 28.0, 46.0, 68.0, 94.0]) {
+      for (final distance in const [20.0, 32.0, 48.0, 70.0, 96.0, 110.0]) {
         for (final direction in const [
           Offset(0, -1),
           Offset(1, 0),
@@ -487,7 +496,7 @@ class _MapLabels {
             painter.width,
             painter.height,
           );
-          final margin = candidate.inflate(4);
+          final margin = candidate.inflate(_routeLabelClearance);
           var score =
               (candidate.center - center).distance + distance + index * 5;
           for (final rect in occupied.where(margin.overlaps)) {
@@ -517,7 +526,7 @@ class _MapLabels {
       width: painter.width,
       height: painter.height,
     );
-    final margin = rect.inflate(3);
+    final margin = rect.inflate(_streetLabelClearance);
     if (!viewport.contains(margin.topLeft) ||
         !viewport.contains(margin.bottomRight) ||
         occupied.any(margin.overlaps) ||
@@ -571,12 +580,19 @@ class _MapLabels {
   }
 }
 
-TextSpan _styled(TextSpan span, double fontSize, Color color) => TextSpan(
+TextSpan _styled(
+  TextSpan span,
+  double fontSize,
+  Color color, {
+  double height = 1.15,
+  double letterSpacing = 0,
+}) => TextSpan(
   style: TextStyle(
     fontFamily: 'Roboto',
     fontSize: fontSize,
     fontWeight: FontWeight.w700,
-    height: 1.15,
+    height: height,
+    letterSpacing: letterSpacing,
     color: color,
   ),
   children: [span],
@@ -596,6 +612,7 @@ TextSpan _halo(TextSpan span) {
       fontSize: style?.fontSize,
       fontWeight: style?.fontWeight,
       height: style?.height,
+      letterSpacing: style?.letterSpacing,
       foreground: paint,
     ),
     children: span.children
