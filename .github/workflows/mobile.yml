@@ -67,7 +67,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build web --release --no-web-resources-cdn --pwa-strategy=none
-      - run: node tools/prepare_web_fonts.mjs
+      - run: node tools/prepare_web_assets.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: Human_app-web

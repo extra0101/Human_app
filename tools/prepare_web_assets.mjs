@@ -29,3 +29,8 @@ if (preloads.length) {
     index.replace('  </head>', `    ${preloads.join('\n    ')}\n  </head>`),
   );
 }
+
+for (const filename of ['india_taste.jpg', 'taste_of_xian.png']) {
+  const photo = new URL(`../assets/web_images/${filename}`, import.meta.url);
+  await copyFile(photo, resolve(build, 'assets/assets/images', filename));
+}

@@ -34,11 +34,11 @@ For a web release, build and serve the entire `build/web/` directory over HTTP. 
 
 ```sh
 flutter build web --release --no-web-resources-cdn --pwa-strategy=none
-node tools/prepare_web_fonts.mjs
+node tools/prepare_web_assets.mjs
 python -m http.server 8788 --bind 127.0.0.1 --directory build/web
 ```
 
-The font preparation step uses the bundled WOFF2 versions of Roboto in the web release. Android and iOS builds use the TrueType originals.
+The web asset preparation step uses the bundled WOFF2 fonts and smaller copies of the demo meal photos.
 
 To host under a subpath, add `--base-href /your-subpath/` to the build. The web release can use bundled Seattle route data and the Part 3 example with no API credentials. Research records stay in storage for the browser profile and site origin that collected them.
 
